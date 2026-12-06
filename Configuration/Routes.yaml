@@ -21,3 +21,16 @@
     '@action': 'show'
     '@format': 'html'
   appendExceedingArguments: true
+
+# The "Review changes" link of the Neos UI opens the review of the core
+# workspace module; this route takes it to the review of this package instead.
+-
+  name: 'Workspace review: the review link of the Neos UI'
+  uriPattern: 'neos/management/workspace/review'
+  defaults:
+    '@package': 'NEOSidekick.WorkspaceReview'
+    '@controller': 'ReviewLink'
+    '@action': 'redirect'
+    '@format': 'html'
+  appendExceedingArguments: true
+  httpMethods: [GET]

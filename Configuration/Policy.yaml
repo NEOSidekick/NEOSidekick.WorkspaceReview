@@ -12,6 +12,9 @@ privilegeTargets:
     'NEOSidekick.WorkspaceReview:Preview':
       label: 'Render a page of a reviewed workspace for the visual compare'
       matcher: 'method(NEOSidekick\WorkspaceReview\Controller\PreviewController->showAction())'
+    'NEOSidekick.WorkspaceReview:ReviewLink':
+      label: 'Follow the review link of the Neos UI to the workspace review'
+      matcher: 'method(NEOSidekick\WorkspaceReview\Controller\ReviewLinkController->redirectAction())'
 
 roles:
   'Neos.Neos:AbstractEditor':
@@ -24,4 +27,7 @@ roles:
         permission: GRANT
       -
         privilegeTarget: 'NEOSidekick.WorkspaceReview:Preview'
+        permission: GRANT
+      -
+        privilegeTarget: 'NEOSidekick.WorkspaceReview:ReviewLink'
         permission: GRANT
