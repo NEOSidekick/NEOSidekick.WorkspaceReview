@@ -43,6 +43,7 @@ class PreviewControllerTest extends UnitTestCase
         $context->method('getWorkspace')->willReturn($workspace);
         $node = $this->createMock(NodeInterface::class);
         $node->method('getContext')->willReturn($context);
+        $node->method('getPath')->willReturn('/sites/site/about');
         $userService = $this->createMock(UserService::class);
         $userService->method('currentUserCanReadWorkspace')->willReturn($canRead);
         $userService->method('currentUserCanManageWorkspace')->willReturn($canManage);
