@@ -30,7 +30,9 @@ The card header names the element type next to the node label, because the label
 
 Visual comparison currently supports Fusion-rendered websites. Next.js/Zebra frontends need a dedicated preview adapter: the current endpoint can render their structured Neos editing view instead of the public layout, and deleted elements may be missing. WorkspaceReview automatically disables visual comparison when Flow reports the Zebra integration package `Networkteam.Neos.Next` as available. The change list remains usable. Detection applies to the whole installation; mixed Fusion/Zebra installations can override it explicitly.
 
-The switch above the review stream, or **D**, toggles between the change list and the visual compare, which renders the reviewed workspace in the site's own layout and adds status labels and outlines to changed elements: green for created, orange for changed, blue for moved, hatched grey for hidden and a red overlay for a deleted element restored from the published rendering. Text edits appear in place when the new wording can be matched to a text element on the page. Changes with no visible matching element are listed below the frame with links to their cards.
+Each page shows either the change list or the visual compare, which renders the reviewed workspace in the site's own layout and adds status labels and outlines to changed elements: green for created, orange for changed, blue for moved, hatched grey for hidden and a red overlay for a deleted element restored from the published rendering. Text edits appear in place when the new wording can be matched to a text element on the page. Changes with no visible matching element are listed below the frame with links to their cards.
+
+The switch above the review stream, or **Shift+D**, sets the view of every page. The review remembers this default in the browser. The eye or list button in a page's header, or **D** on that page, switches only that page, also when it is collapsed; this choice lasts while the review is open. While pages differ from the default, a note next to the switch counts them, and setting the default again switches them back. "Show in list" on a marker switches only that page to the change list. With a single page, the switch and **D** act on that page and the button in its header is left out. The marker legend shows while at least one page is in the visual compare.
 
 ### Keyboard review
 
@@ -40,10 +42,11 @@ The switch above the review stream, or **D**, toggles between the change list an
 | **Home / End** | first / last page |
 | **Enter** | focus the page in the review stream (from the sidebar) |
 | **]** / **[** | next / previous change on the page |
-| **D** | switch between change list and visual compare |
+| **D** | switch the page between change list and visual compare |
+| **Shift+D** | switch all pages |
 | **Esc** | one step back, or close the overlay |
 
-Shortcuts stay off inside form controls, and modifier combinations are left to the browser.
+Shortcuts stay off inside form controls, and combinations with Ctrl, Alt or Cmd are left to the browser.
 
 ### Review selected pages
 

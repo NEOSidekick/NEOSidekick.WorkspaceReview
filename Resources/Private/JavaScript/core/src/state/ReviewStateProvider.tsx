@@ -51,12 +51,16 @@ export interface ReviewData {
 export interface ReviewActions {
     /** Replaces the subtree filter, null shows all pages again. */
     setSubtree(subtree: string | null): void;
+    /** Sets the remembered default for every page and drops the views of single pages. */
     setViewMode(mode: ViewMode): void;
+    /** Sets the view of one page while the review is open. */
+    setPageMode(pageId: string, mode: ViewMode): void;
     setActivePage(index: number): void;
     setCollapsed(pageId: string, collapsed: boolean): void;
     setSelection(selection: ReadonlySet<string>): void;
     setShortcutsOpen(open: boolean): void;
-    showChangeInList(changeId: string): void;
+    /** Shows the card of a change, switching only its page back to the change list. */
+    showChangeInList(pageId: string, changeId: string): void;
     clearHighlight(): void;
     runSingleAction(nodeAddress: string, action: PublishingAction): void;
     clearSingleAction(): void;
@@ -133,6 +137,9 @@ export function ReviewStateProvider({
                 persistViewMode(mode);
                 dispatch({ type: 'setViewMode', mode });
             },
+            setPageMode(pageId, mode) {
+                dispatch({ type: 'setPageMode', pageId, mode });
+            },
             setActivePage(index) {
                 dispatch({ type: 'setActivePage', index });
             },
@@ -145,9 +152,8 @@ export function ReviewStateProvider({
             setShortcutsOpen(open) {
                 dispatch({ type: 'setShortcutsOpen', open });
             },
-            showChangeInList(changeId) {
-                persistViewMode('list');
-                dispatch({ type: 'highlightChange', changeId });
+            showChangeInList(pageId, changeId) {
+                dispatch({ type: 'highlightChange', pageId, changeId });
             },
             clearHighlight() {
                 dispatch({ type: 'clearHighlight' });

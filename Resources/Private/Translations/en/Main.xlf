@@ -78,7 +78,10 @@
                 <source>Review</source>
             </trans-unit>
             <trans-unit id="shortcuts.toggleMode" xml:space="preserve">
-                <source>switch between change list and visual compare</source>
+                <source>switch the page between change list and visual compare</source>
+            </trans-unit>
+            <trans-unit id="shortcuts.toggleModeAll" xml:space="preserve">
+                <source>switch all pages</source>
             </trans-unit>
             <trans-unit id="shortcuts.help" xml:space="preserve">
                 <source>show this overview</source>
@@ -97,6 +100,18 @@
             </trans-unit>
             <trans-unit id="mode.visualHelp" xml:space="preserve">
                 <source>The page as it will look, with the changes marked in place</source>
+            </trans-unit>
+            <trans-unit id="mode.visualPage" xml:space="preserve">
+                <source>Show this page as visual compare (D)</source>
+            </trans-unit>
+            <trans-unit id="mode.listPage" xml:space="preserve">
+                <source>Show this page as change list (D)</source>
+            </trans-unit>
+            <trans-unit id="mode.differs.one" xml:space="preserve">
+                <source>1 page differs</source>
+            </trans-unit>
+            <trans-unit id="mode.differs.many" xml:space="preserve">
+                <source>{0} pages differ</source>
             </trans-unit>
             <trans-unit id="visual.loading" xml:space="preserve">
                 <source>Loading the page…</source>
