@@ -48,6 +48,15 @@
     gap: var(--theme-spacing-Quarter);
 }
 
+.siteName {
+    font-weight: 600;
+    color: var(--theme-textOnGray);
+}
+
+.homepageTitle {
+    opacity: 0.75;
+}
+
 .separator {
     display: inline-flex;
     align-items: center;

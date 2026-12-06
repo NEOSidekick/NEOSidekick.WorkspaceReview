@@ -66,7 +66,7 @@ class WorkspacesController extends NeosWorkspacesController
     /**
      * Set by the publishing actions: the review their redirect returns to.
      *
-     * @var array{workspace: Workspace, documents: string[], popup: bool}|null
+     * @var array{workspace: Workspace, documents: string[], subtree: string|null, popup: bool}|null
      */
     protected $reviewRedirect = null;
 
@@ -170,6 +170,10 @@ class WorkspacesController extends NeosWorkspacesController
      * of them; both can be combined. The client applies them, because it needs
      * the whole review anyway to tell whether other pages have changes too.
      *
+     * With subtree the review is narrowed to a document and all its descendant
+     * documents, read like a single "document" value. Combined with documents,
+     * a page must match both. The client switches it without a reload.
+     *
      * With the presentation "popup" the review is shown in a popup window, see
      * PRESENTATION_POPUP. The results of the publishing actions that redirected
      * here are handed to the page once.
@@ -177,15 +181,17 @@ class WorkspacesController extends NeosWorkspacesController
      * @param Workspace $workspace
      * @param string|null $document
      * @param array $documents
+     * @param string|null $subtree
      * @param string|null $presentation
      * @return void
      */
-    public function showAction(Workspace $workspace, ?string $document = null, array $documents = [], ?string $presentation = null)
+    public function showAction(Workspace $workspace, ?string $document = null, array $documents = [], ?string $subtree = null, ?string $presentation = null)
     {
         $this->requireReviewAccess($workspace);
         $isPopup = $presentation === self::PRESENTATION_POPUP;
         $documentList = $this->collectDocuments($document, $documents);
-        $reviewArguments = $this->reviewArguments($documentList, $isPopup);
+        $subtree = $this->normalizeSubtree($subtree);
+        $reviewArguments = $this->reviewArguments($documentList, $subtree, $isPopup);
         $this->view->assignMultiple([
             'selectedWorkspace' => $workspace,
             'selectedWorkspaceLabel' => $workspace->getTitle() ?: $workspace->getName(),
@@ -198,11 +204,12 @@ class WorkspacesController extends NeosWorkspacesController
             'publishWorkspaceUri' => $this->buildModuleUri('publishWorkspace', ['workspace' => $workspace] + $reviewArguments),
             'discardWorkspaceUri' => $this->buildModuleUri('discardWorkspace', ['workspace' => $workspace] + $reviewArguments),
             'documents' => json_encode($documentList, JSON_THROW_ON_ERROR),
-            // "Show all" leaves the document filter, but not the popup.
-            'showUri' => $this->buildModuleUri('show', ['workspace' => $workspace] + $this->reviewArguments([], $isPopup)),
+            'subtree' => $subtree ?? '',
+            // "Show all" leaves the document and subtree filters, but not the popup.
+            'showUri' => $this->buildModuleUri('show', ['workspace' => $workspace] + $this->reviewArguments([], null, $isPopup)),
             // Where the close button of a popup goes when the window cannot
             // close itself: the same review, shown as a module page.
-            'exitUri' => $this->buildModuleUri('show', ['workspace' => $workspace] + $this->reviewArguments($documentList, false)),
+            'exitUri' => $this->buildModuleUri('show', ['workspace' => $workspace] + $this->reviewArguments($documentList, $subtree, false)),
             // Carried by the forms, so the publishing actions can return to
             // this review rather than to the whole workspace.
             'reviewArguments' => $reviewArguments,
@@ -445,7 +452,7 @@ class WorkspacesController extends NeosWorkspacesController
             $this->popupResultStore->add($this->pendingPopupResult);
             $this->pendingPopupResult = null;
         }
-        return ['show', ['workspace' => $review['workspace']] + $this->reviewArguments($review['documents'], $review['popup'])];
+        return ['show', ['workspace' => $review['workspace']] + $this->reviewArguments($review['documents'], $review['subtree'], $review['popup'])];
     }
 
     /**
@@ -456,6 +463,7 @@ class WorkspacesController extends NeosWorkspacesController
     {
         $document = $this->request->hasArgument('document') ? $this->request->getArgument('document') : null;
         $documents = $this->request->hasArgument('documents') ? $this->request->getArgument('documents') : [];
+        $subtree = $this->request->hasArgument('subtree') ? $this->request->getArgument('subtree') : null;
         $presentation = $this->request->hasArgument('presentation') ? $this->request->getArgument('presentation') : null;
         $this->reviewRedirect = [
             'workspace' => $workspace,
@@ -463,6 +471,7 @@ class WorkspacesController extends NeosWorkspacesController
                 is_string($document) ? $document : null,
                 is_array($documents) ? $documents : []
             ),
+            'subtree' => $this->normalizeSubtree(is_string($subtree) ? $subtree : null),
             'popup' => $presentation === self::PRESENTATION_POPUP,
         ];
     }
@@ -473,11 +482,14 @@ class WorkspacesController extends NeosWorkspacesController
      * @param string[] $documents
      * @return array<string, mixed>
      */
-    protected function reviewArguments(array $documents, bool $isPopup): array
+    protected function reviewArguments(array $documents, ?string $subtree, bool $isPopup): array
     {
         $arguments = [];
         if ($documents !== []) {
             $arguments['documents'] = $documents;
+        }
+        if ($subtree !== null) {
+            $arguments['subtree'] = $subtree;
         }
         if ($isPopup) {
             $arguments['presentation'] = self::PRESENTATION_POPUP;
@@ -571,6 +583,16 @@ class WorkspacesController extends NeosWorkspacesController
         );
 
         return array_values(array_unique(array_map('trim', $values)));
+    }
+
+    /**
+     * The review forms post the subtree the client shows, which is empty once
+     * the editor went back to all changes.
+     */
+    protected function normalizeSubtree(?string $subtree): ?string
+    {
+        $subtree = trim((string)$subtree);
+        return $subtree === '' ? null : $subtree;
     }
 
     /**

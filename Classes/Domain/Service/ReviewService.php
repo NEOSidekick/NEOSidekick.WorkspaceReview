@@ -248,6 +248,7 @@ class ReviewService
     {
         return [
             'identifier' => $node->getIdentifier(),
+            'nodePath' => $node->getPath(),
             'label' => $this->propertyLabelService->cleanLabel((string)$node->getLabel()),
             'icon' => $this->nodeTypeIconService->forNode($node),
             'dimensionLabel' => $this->renderDimensionLabel($node),
