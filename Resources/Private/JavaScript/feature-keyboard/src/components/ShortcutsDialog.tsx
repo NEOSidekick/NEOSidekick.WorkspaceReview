@@ -70,8 +70,15 @@ export function ShortcutsDialog() {
                                 <Kbd>D</Kbd>
                             </dt>
                             <dd>
-                                {translate('shortcuts.toggleMode', 'switch between change list and visual compare')}
+                                {translate(
+                                    'shortcuts.toggleMode',
+                                    'switch the page between change list and visual compare',
+                                )}
                             </dd>
+                            <dt>
+                                <Kbd>Shift</Kbd> <Kbd>D</Kbd>
+                            </dt>
+                            <dd>{translate('shortcuts.toggleModeAll', 'switch all pages')}</dd>
                         </>
                     )}
                     <dt>
