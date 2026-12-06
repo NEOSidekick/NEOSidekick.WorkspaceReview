@@ -7,10 +7,11 @@ namespace NEOSidekick\WorkspaceReview\Tests\Unit\Domain\Diff;
 use Neos\Flow\Tests\UnitTestCase;
 use NEOSidekick\WorkspaceReview\Domain\Diff\WordDiffer;
 use NEOSidekick\WorkspaceReview\Domain\Service\PropertyLabelService;
+use PHPUnit\Framework\Attributes\Test;
 
 class WordDifferTest extends UnitTestCase
 {
-    /** @test */
+    #[Test]
     public function twoTextuallyIdenticalValuesProduceNoDiff(): void
     {
         self::assertNull($this->createDiffer()->renderDiff('<p>Hallo Welt</p>', '<p>Hallo <em>Welt</em></p>'));
@@ -19,9 +20,8 @@ class WordDifferTest extends UnitTestCase
     /**
      * Words are escaped before they enter the markup, so the diff can be put
      * into the page with dangerouslySetInnerHTML.
-     *
-     * @test
      */
+    #[Test]
     public function everyWordIsEscapedBeforeItEntersTheMarkup(): void
     {
         $diff = $this->createDiffer()->renderDiff('<p>Alt</p>', '<p><script>alert(1)</script></p>');
@@ -33,9 +33,8 @@ class WordDifferTest extends UnitTestCase
     /**
      * An entity is decoded before the comparison, so a title reads "&" rather
      * than diffing "&amp;" against "&".
-     *
-     * @test
      */
+    #[Test]
     public function entitiesAreDecodedBeforeComparing(): void
     {
         self::assertNull($this->createDiffer()->renderDiff('Kontakt &amp; Anfahrt', 'Kontakt & Anfahrt'));
@@ -44,9 +43,8 @@ class WordDifferTest extends UnitTestCase
     /**
      * A block-level element ends a word, an inline one does not: bolding
      * "Uhr" in front of a comma must not turn "Uhr," into "Uhr ,".
-     *
-     * @test
      */
+    #[Test]
     public function onlyBlockLevelElementsSeparateWords(): void
     {
         $differ = $this->createDiffer();
@@ -59,9 +57,8 @@ class WordDifferTest extends UnitTestCase
      * A long unchanged run between two edits collapses, so a one-word change
      * in a long text does not reprint the whole paragraph - unless the caller
      * asks for the full wording, which the visual compare does.
-     *
-     * @test
      */
+    #[Test]
     public function longUnchangedRunsCollapseOnlyWhenCollapsingIsAllowed(): void
     {
         $words = implode(' ', array_map(static fn(int $index): string => 'Wort' . $index, range(1, 40)));

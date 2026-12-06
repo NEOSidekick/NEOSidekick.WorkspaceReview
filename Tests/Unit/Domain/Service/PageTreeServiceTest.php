@@ -4,31 +4,38 @@ declare(strict_types=1);
 
 namespace NEOSidekick\WorkspaceReview\Tests\Unit\Domain\Service;
 
-use Neos\ContentRepository\Domain\Model\NodeInterface;
+require_once __DIR__ . '/../../CreatesNodes.php';
+
+use Neos\ContentRepository\Core\Projection\ContentGraph\Node;
 use Neos\Flow\Tests\UnitTestCase;
+use NEOSidekick\WorkspaceReview\Domain\Service\NodeAccessService;
 use NEOSidekick\WorkspaceReview\Domain\Service\PageTreeService;
+use NEOSidekick\WorkspaceReview\Tests\Unit\CreatesNodes;
+use PHPUnit\Framework\Attributes\Test;
 
 class PageTreeServiceTest extends UnitTestCase
 {
+    use CreatesNodes;
+
+    /** @var array<string, Node> parent per node aggregate id */
+    private array $parents = [];
+
     /**
-     * Changes are listed as their elements follow on the page: by sorting
-     * index below the document, a container ahead of the elements inside it,
-     * regardless of the order the repository returned them in.
-     *
-     * @test
+     * Changes are listed as their elements follow on the page: by their
+     * position among their siblings below the document, a container ahead of
+     * the elements inside it, regardless of the order the repository returned
+     * them in.
      */
-    public function sortChangesInPageOrderFollowsTheSortingIndicesBelowTheDocument(): void
+    #[Test]
+    public function sortChangesInPageOrderFollowsTheSiblingOrderBelowTheDocument(): void
     {
-        $document = $this->createPositionedNode('/sites/site/page', 0, null);
-        $main = $this->createPositionedNode('/sites/site/page/main', 100, $document);
-        $first = $this->createPositionedNode('/sites/site/page/main/first', 100, $main);
-        $container = $this->createPositionedNode('/sites/site/page/main/container', 200, $main);
-        $inner = $this->createPositionedNode(
-            '/sites/site/page/main/container/items/inner',
-            100,
-            $this->createPositionedNode('/sites/site/page/main/container/items', 100, $container)
-        );
-        $last = $this->createPositionedNode('/sites/site/page/main/last', 300, $main);
+        $document = $this->createChildNode('page', null);
+        $main = $this->createChildNode('main', $document);
+        $first = $this->createChildNode('first', $main);
+        $container = $this->createChildNode('container', $main);
+        $items = $this->createChildNode('items', $container);
+        $inner = $this->createChildNode('inner', $items);
+        $last = $this->createChildNode('last', $main);
         $changes = [
             'main/last' => ['node' => $last],
             'main/container/items/inner' => ['node' => $inner],
@@ -36,7 +43,7 @@ class PageTreeServiceTest extends UnitTestCase
             'main/container' => ['node' => $container],
         ];
 
-        $sorted = (new PageTreeService())->sortChangesInPageOrder($changes, $document);
+        $sorted = $this->createService()->sortChangesInPageOrder($changes, $document);
 
         self::assertSame(['main/first', 'main/container', 'main/container/items/inner', 'main/last'], array_keys($sorted));
     }
@@ -46,25 +53,21 @@ class PageTreeServiceTest extends UnitTestCase
      * between the site and its changed post is listed as an ancestor, and a
      * post follows its parent even when a sibling like "blog-archive" sorts
      * between the two as plain strings.
-     *
-     * @test
      */
+    #[Test]
     public function computePageTreeListsUnchangedAncestorsAndKeepsChildrenBelowTheirParent(): void
     {
-        $site = $this->createMock(NodeInterface::class);
-        $blog = $this->createMock(NodeInterface::class);
-        $blog->method('getParent')->willReturn($site);
-        $post = $this->createMock(NodeInterface::class);
-        $post->method('getParent')->willReturn($blog);
-        $archive = $this->createMock(NodeInterface::class);
-        $archive->method('getParent')->willReturn($site);
+        $site = $this->createChildNode('site', null);
+        $blog = $this->createChildNode('blog', $site);
+        $post = $this->createChildNode('post', $blog);
+        $archive = $this->createChildNode('archive', $site);
         $documents = [
             '' => ['documentNode' => $site],
             'blog-archive' => ['documentNode' => $archive],
             'blog/post' => ['documentNode' => $post],
         ];
 
-        $pages = (new PageTreeService())->computePageTree($documents);
+        $pages = $this->createService()->computePageTree($documents);
 
         self::assertSame(
             [[$site, 0, true, true], [$blog, 1, false, true], [$post, 2, true, false], [$archive, 1, true, false]],
@@ -75,12 +78,29 @@ class PageTreeServiceTest extends UnitTestCase
         self::assertSame($documents['blog/post'], $pages[2]['document']);
     }
 
-    private function createPositionedNode(string $path, int $index, ?NodeInterface $parent): NodeInterface
+    private function createService(): PageTreeService
     {
-        $node = $this->createMock(NodeInterface::class);
-        $node->method('getPath')->willReturn($path);
-        $node->method('getIndex')->willReturn($index);
-        $node->method('getParent')->willReturn($parent);
+        $nodeAccessService = $this->createMock(NodeAccessService::class);
+        $nodeAccessService->method('parent')->willReturnCallback(fn(Node $node): ?Node => $this->parents[$node->aggregateId->value] ?? null);
+        $nodeAccessService->method('children')->willReturnCallback(fn(Node $parent): array => array_values(array_filter(
+            array_map(fn(string $id): Node => self::createTestNode($id), array_keys($this->parents)),
+            fn(Node $child): bool => $this->parents[$child->aggregateId->value]->aggregateId->equals($parent->aggregateId)
+        )));
+
+        $service = new PageTreeService();
+        $this->inject($service, 'nodeAccessService', $nodeAccessService);
+        return $service;
+    }
+
+    /**
+     * A node that is placed after the children its parent already has.
+     */
+    private function createChildNode(string $identifier, ?Node $parent): Node
+    {
+        $node = self::createTestNode($identifier);
+        if ($parent !== null) {
+            $this->parents[$identifier] = $parent;
+        }
         return $node;
     }
 }
