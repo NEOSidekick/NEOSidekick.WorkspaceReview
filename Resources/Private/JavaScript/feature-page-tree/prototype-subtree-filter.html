@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<!--
+PROTOTYPE, throw away. Answers Q6 of "How should the review filter by Neos site and subtree?"
+(https://github.com/NEOSidekick/NEOSidekick.WorkspaceReview/issues/10):
+where does the subtree filter control live? Three variants, switchable via ?variant=a|b|c
+and the floating bottom bar. Open this file directly in a browser; no build needed.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PROTOTYPE – Subtree filter control</title>
+<style>
+    :root {
+        --bg: #141414; --gray-darker: #222; --gray-dark: #323232; --gray-medium: #3f3f3f; --gray-light: #5b5b5b;
+        --text: #fff; --text-subtle: #adadad; --blue: #00adee; --green: #00a338; --red: #ff460d; --orange: #ff8700;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 "Noto Sans", system-ui, sans-serif; padding-bottom: 96px; }
+    button, select { font: inherit; color: inherit; }
+    .topbar { height: 48px; display: flex; align-items: center; gap: 16px; padding: 0 16px; background: var(--gray-darker); border-bottom: 1px solid var(--gray-dark); font-weight: 600; letter-spacing: .3em; }
+    .topbar .user { margin-left: auto; letter-spacing: 0; font-weight: 400; color: var(--text-subtle); }
+    .layout { display: grid; grid-template-columns: 300px 1fr 280px; gap: 16px; padding: 16px; align-items: start; }
+    .crumb { color: var(--text-subtle); margin-bottom: 8px; }
+    .crumb a { color: var(--blue); text-decoration: none; }
+
+    /* Sidebar */
+    .sidebar { border: 1px solid var(--gray-light); background: var(--gray-dark); position: sticky; top: 16px; }
+    .sidebar-header { padding: 12px 16px; border-bottom: 1px solid var(--gray-light); display: flex; flex-direction: column; gap: 8px; }
+    .sidebar-title { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-subtle); margin: 0; }
+    .site-select { width: 100%; background: var(--gray-darker); border: 1px solid var(--gray-light); padding: 6px 8px; }
+    .tree { list-style: none; margin: 0; padding: 8px 0; }
+    .row { display: flex; align-items: center; gap: 6px; padding: 3px 8px 3px 0; min-height: 28px; position: relative; }
+    .row:hover, .row:focus-within { background: var(--gray-medium); }
+    .row .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .row .title.changed { color: var(--text); cursor: pointer; }
+    .row .title.changed:hover { color: var(--blue); }
+    .row .title.unchanged { color: var(--text-subtle); }
+    .row .secondary { color: var(--text-subtle); font-size: 12px; }
+    .row .dim { color: var(--text-subtle); font-size: 12px; }
+    .row .count { font-size: 11px; color: var(--text-subtle); }
+    .row.site-root .title { font-weight: 600; }
+    .row.filter-root { box-shadow: inset 3px 0 var(--blue); }
+    .filter-btn { visibility: hidden; border: 1px solid var(--gray-light); background: var(--gray-darker); padding: 0 6px; height: 22px; cursor: pointer; font-size: 12px; white-space: nowrap; }
+    .row:hover .filter-btn, .row:focus-within .filter-btn, .filter-btn.active { visibility: visible; }
+    .filter-btn.active { border-color: var(--blue); color: var(--blue); }
+    .filter-btn:hover { border-color: var(--blue); }
+    .help { border-top: 1px solid var(--gray-light); padding: 6px 8px; font-size: 11px; color: var(--text-subtle); }
+
+    /* Main */
+    .heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 0 0 4px; }
+    .heading h1 { font-size: 20px; margin: 0; font-weight: 600; }
+    .subtitle { color: var(--text-subtle); margin: 0 0 16px; }
+    .chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--blue); color: var(--blue); padding: 2px 4px 2px 10px; font-size: 13px; }
+    .chip button { border: 0; background: transparent; color: var(--blue); cursor: pointer; padding: 0 6px; font-size: 15px; }
+    .chip button:hover { color: var(--text); }
+    .page { border: 1px solid var(--gray-dark); background: var(--gray-darker); margin-bottom: 12px; }
+    .page-head { padding: 10px 14px; border-bottom: 1px solid var(--gray-dark); }
+    .page-head strong { font-size: 15px; }
+    .page-crumb { color: var(--text-subtle); font-size: 12px; margin-top: 2px; }
+    .page-crumb .site { color: var(--text); }
+    .change { display: flex; gap: 12px; align-items: center; padding: 8px 14px; border-left: 3px solid var(--orange); }
+    .change + .change { border-top: 1px solid var(--gray-dark); }
+    .change .what { flex: 1; color: var(--text-subtle); }
+    .change .btn, .footer .btn { border: 1px solid var(--gray-light); background: var(--gray-dark); padding: 4px 10px; }
+    .notice { border: 1px dashed var(--gray-light); padding: 24px; color: var(--text-subtle); text-align: center; }
+    .footer { position: sticky; bottom: 72px; margin-top: 16px; padding: 12px 14px; background: var(--gray-dark); border: 1px solid var(--gray-light); display: flex; gap: 12px; align-items: center; }
+    .footer .more { color: var(--text-subtle); margin-right: auto; }
+    .footer a, .notice a { color: var(--blue); cursor: pointer; }
+    .footer .btn.publish { background: var(--green); border-color: var(--green); }
+    .footer .btn.discard { background: var(--red); border-color: var(--red); }
+
+    /* Prototype state panel */
+    .state { border: 1px dashed var(--orange); padding: 12px; font-size: 12px; position: sticky; top: 16px; }
+    .state h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--orange); }
+    .state dt { color: var(--text-subtle); margin-top: 8px; }
+    .state dd { margin: 2px 0 0; word-break: break-all; font-family: ui-monospace, monospace; }
+    .state label { display: flex; gap: 6px; margin-top: 12px; align-items: center; cursor: pointer; }
+    .state p { color: var(--text-subtle); margin: 12px 0 0; line-height: 1.5; }
+
+    /* Floating variant bar */
+    .variant-bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 4px; align-items: center; padding: 6px; background: #000; border: 1px solid var(--orange); box-shadow: 0 4px 24px rgba(0,0,0,.6); z-index: 10; }
+    .variant-bar span { padding: 0 8px; color: var(--orange); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+    .variant-bar button { border: 1px solid var(--gray-light); background: var(--gray-dark); padding: 6px 12px; cursor: pointer; }
+    .variant-bar button[aria-pressed="true"] { background: var(--orange); border-color: var(--orange); color: #000; }
+</style>
+</head>
+<body>
+<div class="topbar">N E O S <span class="user">Admin Admin</span></div>
+<div class="layout">
+    <div>
+        <div class="crumb"><a>Management</a> / <a>Workspaces</a></div>
+        <nav class="sidebar" id="sidebar"></nav>
+    </div>
+    <main id="main"></main>
+    <aside class="state" id="state"></aside>
+</div>
+<div class="variant-bar" id="variant-bar"></div>
+
+<script>
+const VARIANTS = {
+    a: { name: 'A · Row button + chip', rowButton: true, select: false },
+    b: { name: 'B · Site dropdown', rowButton: false, select: true },
+    c: { name: 'C · Both', rowButton: true, select: true },
+};
+
+// Every homepage is titled "Home" on purpose: the sites can only be told apart by their Neos site name.
+const SITES = [
+    { site: 'Code Q', slug: 'codeq', changes: 2, children: [
+        { title: 'Blog', changes: 0, children: [
+            { title: 'Autumn Program 2026', changes: 3 },
+            { title: 'Winter Gala', changes: 1 },
+        ] },
+        { title: 'Contact', changes: 1 },
+    ] },
+    { site: 'Kapsch Demo', slug: 'kapschdemo', changes: 0, children: [
+        { title: 'Products', changes: 1, children: [
+            { title: 'Tolling', changes: 2 },
+            { title: 'Traffic Management', changes: 1 },
+        ] },
+    ] },
+    { site: 'Shop', slug: 'shop', changes: 1, children: [
+        { title: 'About', changes: 2 },
+    ] },
+];
+const CHANGE_TEXTS = ['Text · “Doors open at 6 pm.” changed', 'Image Hero · image replaced', 'Spacing below · large → small', 'Headline · created', 'Teaser · moved to position 1 of 3'];
+
+// Flatten into tree rows with node paths, depth and site.
+function rowsOf(sites) {
+    const rows = [];
+    function walk(node, path, depth, site, crumb) {
+        const hasChildren = !!(node.children && node.children.length);
+        rows.push({ ...node, path, depth, site, crumb, hasChildren });
+        (node.children || []).forEach((child) => {
+            const slug = child.title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+            walk(child, `${path}/${slug}`, depth + 1, site, [...crumb, child.title]);
+        });
+    }
+    sites.forEach((s) => walk({ ...s, title: 'Home' }, `/sites/${s.slug}`, 0, s.site, []));
+    return rows;
+}
+
+const params = new URLSearchParams(location.search);
+const state = {
+    variant: VARIANTS[params.get('variant')] ? params.get('variant') : 'a',
+    subtree: params.get('subtree') || null,
+    singleSite: params.get('single') === '1',
+};
+
+function syncUrl() {
+    const p = new URLSearchParams();
+    p.set('variant', state.variant);
+    if (state.subtree) p.set('subtree', state.subtree);
+    if (state.singleSite) p.set('single', '1');
+    history.replaceState(null, '', `?${p}`);
+}
+
+function setSubtree(path) { state.subtree = path; render(); }
+function showAll() { setSubtree(null); }
+
+const inSubtree = (row, filter) => !filter || row.path === filter || row.path.startsWith(filter + '/');
+
+function render() {
+    syncUrl();
+    const variant = VARIANTS[state.variant];
+    const allRows = rowsOf(state.singleSite ? SITES.slice(0, 1) : SITES);
+    const sitesWithChanges = new Set(allRows.filter((r) => r.changes).map((r) => r.site)).size;
+    // Q5: the controls and the site name labels only exist with changes in two or more Neos sites.
+    const multiSite = sitesWithChanges >= 2;
+    const filterRoot = allRows.find((r) => r.path === state.subtree) || null;
+
+    // Matching pages plus the ancestors that lead to them, as the "documents" argument does today.
+    const matching = allRows.filter((r) => r.changes && inSubtree(r, state.subtree));
+    const visible = state.subtree
+        ? allRows.filter((r) => matching.some((m) => m.path === r.path || m.path.startsWith(r.path + '/')))
+        : allRows;
+    const otherChanges = allRows.filter((r) => r.changes && !inSubtree(r, state.subtree)).length;
+    const elementCount = matching.reduce((n, r) => n + r.changes, 0);
+
+    const labelOf = (row) => row.depth === 0 && multiSite ? row.site : row.title;
+    const filterLabel = filterRoot
+        ? (filterRoot.depth === 0 ? (multiSite ? filterRoot.site : 'Home') : [multiSite ? filterRoot.site : 'Home', ...filterRoot.crumb].join(' › '))
+        : state.subtree;
+
+    // Sidebar
+    const sidebar = document.getElementById('sidebar');
+    let html = '<div class="sidebar-header"><h2 class="sidebar-title">Changed pages</h2>';
+    if (variant.select && multiSite) {
+        const siteRoots = allRows.filter((r) => r.depth === 0);
+        const total = allRows.reduce((n, r) => n + r.changes, 0);
+        const deeper = filterRoot && filterRoot.depth > 0;
+        html += `<select class="site-select" aria-label="Neos site" onchange="setSubtree(this.value || null)">
+            <option value="" ${!state.subtree ? 'selected' : ''}>All Neos sites (${total} changes)</option>
+            ${siteRoots.map((r) => {
+                const n = allRows.filter((x) => inSubtree(x, r.path)).reduce((s, x) => s + x.changes, 0);
+                return `<option value="${r.path}" ${state.subtree === r.path ? 'selected' : ''} ${n ? '' : 'disabled'}>${r.site} (${n})</option>`;
+            }).join('')}
+            ${deeper ? `<option value="${filterRoot.path}" selected>Subtree: ${filterLabel}</option>` : ''}
+        </select>`;
+    }
+    html += '</div><ul class="tree">';
+    visible.forEach((row) => {
+        const isRoot = state.subtree === row.path;
+        const offerButton = variant.rowButton && multiSite && row.hasChildren;
+        // An ancestor outside the filter is listed like an unchanged one, as with the "documents" argument.
+        const listedAsPage = row.changes && inSubtree(row, state.subtree);
+        const pageCount = listedAsPage ? `<span class="count">${row.changes}</span>` : '';
+        const secondary = row.depth === 0 && multiSite ? '<span class="secondary">Home</span>' : '';
+        html += `<li class="row ${row.depth === 0 ? 'site-root' : ''} ${isRoot ? 'filter-root' : ''}" style="padding-left:${12 + row.depth * 16}px">
+            <span>${row.depth === 0 ? '🌐' : row.hasChildren ? '📁' : '📄'}</span>
+            <span class="title ${listedAsPage ? 'changed' : 'unchanged'}" tabindex="0">${labelOf(row)}</span>
+            ${secondary}${pageCount}
+            ${offerButton
+                ? (isRoot
+                    ? `<button class="filter-btn active" onclick="showAll()" title="Show all changed pages">✕ Show all</button>`
+                    : `<button class="filter-btn" onclick="setSubtree('${row.path}')" title="Show only the changes on this page and its subpages">⏷ Only this</button>`)
+                : ''}
+            <span class="dim">English</span>
+        </li>`;
+    });
+    html += '</ul><div class="help">? Keyboard shortcuts</div>';
+    sidebar.innerHTML = html;
+
+    // Main
+    const main = document.getElementById('main');
+    const heading = !filterRoot && !state.subtree
+        ? 'Review changes in workspace “user-admin”'
+        : filterRoot && filterRoot.depth === 0 && multiSite
+            ? `Review changes on Neos site ${filterRoot.site}`
+            : `Review changes on ${filterRoot ? labelOf(filterRoot) : state.subtree} and its subpages`;
+    // The chip belongs to the variants with the row button; with only the dropdown the select itself shows the filter.
+    // Q9: an active filter keeps its chip even when the row buttons are no longer offered.
+    const showChip = state.subtree && (variant.rowButton || !multiSite);
+    html = `<div class="heading"><h1>${heading}</h1>
+        ${showChip ? `<span class="chip">Only: ${filterLabel}<button onclick="showAll()" aria-label="Show all changed pages" title="Show all changed pages">✕</button></span>` : ''}
+    </div>
+    <p class="subtitle">${matching.length} pages · ${elementCount} changed elements</p>`;
+    if (!matching.length) {
+        html += `<div class="notice">There are no unpublished changes on ${filterLabel} or its subpages. <a onclick="showAll()">Show all changes in the workspace</a></div>`;
+    }
+    matching.forEach((row, i) => {
+        const siteCrumb = multiSite ? `<span class="site">🌐 ${row.site}</span>` : '🌐 Home';
+        html += `<section class="page"><div class="page-head"><strong>${row.depth === 0 && multiSite ? `${row.site} · Home` : row.title}</strong>
+            <div class="page-crumb">${[siteCrumb, ...row.crumb].join(' › ')} · English</div></div>
+            ${Array.from({ length: row.changes }, (_, j) => `<div class="change"><span class="what">${CHANGE_TEXTS[(i + j) % CHANGE_TEXTS.length]}</span><span class="btn">Discard</span><span class="btn">Publish</span></div>`).join('')}
+        </section>`;
+    });
+    html += `<div class="footer">
+        <span class="more">${state.subtree && otherChanges ? `There are more changes on other pages, <a onclick="showAll()">show all</a>` : ''}</span>
+        <span class="btn discard">Discard all (${elementCount})</span><span class="btn publish">Publish all (${elementCount})</span>
+    </div>`;
+    main.innerHTML = html;
+
+    // Prototype state panel
+    document.getElementById('state').innerHTML = `<h3>Prototype state</h3>
+        <dl>
+            <dt>Variant</dt><dd>${variant.name}</dd>
+            <dt>Neos sites with changes</dt><dd>${sitesWithChanges} → controls ${multiSite ? 'offered' : 'hidden'}</dd>
+            <dt>Active filter</dt><dd>${state.subtree || '—'}</dd>
+            <dt>Module argument</dt><dd>${state.subtree ? `moduleArguments[subtree]=${state.subtree}` : '—'}</dd>
+            <dt>Batch buttons act on</dt><dd>${elementCount} changed elements${state.subtree ? ' (shown pages only)' : ' (whole workspace)'}</dd>
+        </dl>
+        <label><input type="checkbox" ${state.singleSite ? 'checked' : ''} onchange="state.singleSite = this.checked; render()"> Simulate changes in one Neos site only</label>
+        <p>Ways back to all changes: ${[variant.rowButton && multiSite ? 'row button “✕ Show all”' : null, showChip ? 'chip ✕' : null, variant.select && multiSite ? 'dropdown “All Neos sites”' : null, 'footer link “show all”'].filter(Boolean).join(', ')}.</p>`;
+
+    document.getElementById('variant-bar').innerHTML = '<span>Prototype</span>' + Object.entries(VARIANTS)
+        .map(([key, v]) => `<button aria-pressed="${key === state.variant}" onclick="state.variant='${key}'; render()">${v.name}</button>`).join('');
+}
+
+render();
+</script>
+</body>
+</html>
