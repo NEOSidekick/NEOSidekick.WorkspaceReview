@@ -303,3 +303,29 @@
         flex-wrap: wrap;
     }
 }
+
+/* On a phone the actions move below the element, which keeps the width of the
+   card for the change itself. */
+@media (max-width: 600px) {
+    .card {
+        flex-wrap: wrap;
+        padding-right: var(--theme-spacing-Half);
+    }
+
+    .body {
+        flex: 1 1 0;
+    }
+
+    .label {
+        flex-basis: 100%;
+        white-space: normal;
+    }
+
+    .type::before {
+        content: none;
+    }
+
+    .meta {
+        margin-left: 0;
+    }
+}

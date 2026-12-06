@@ -21,3 +21,10 @@
 .actions button:hover svg {
     opacity: 1;
 }
+
+@media (max-width: 600px) {
+    .actions {
+        flex: 1 1 100%;
+        justify-content: flex-end;
+    }
+}

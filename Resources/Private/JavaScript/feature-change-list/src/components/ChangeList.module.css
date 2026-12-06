@@ -59,3 +59,10 @@
     padding: var(--theme-spacing-Full);
     color: var(--theme-textSubtleLight);
 }
+
+@media (max-width: 600px) {
+    .toolbar {
+        flex-wrap: wrap;
+        gap: var(--theme-spacing-Half);
+    }
+}

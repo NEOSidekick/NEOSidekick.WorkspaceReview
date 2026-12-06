@@ -131,3 +131,15 @@
         flex-wrap: wrap;
     }
 }
+
+/* On a phone the title takes the first line and the buttons the second. */
+@media (max-width: 600px) {
+    .text {
+        flex-basis: calc(100% - 40px);
+    }
+
+    .actions {
+        flex: 1 1 auto;
+        justify-content: flex-end;
+    }
+}
