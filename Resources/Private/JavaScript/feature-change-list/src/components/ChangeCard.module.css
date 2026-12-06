@@ -1,5 +1,6 @@
 .card {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     gap: var(--theme-spacing-Half);
     padding: 12px var(--theme-spacing-Full) 14px 5px;
@@ -56,8 +57,9 @@
     }
 }
 
+/* Where the body would get narrower than its basis, the actions wrap below it. */
 .body {
-    flex: 1 1 auto;
+    flex: 1 1 220px;
     min-width: 0;
     line-height: 20px;
 }
