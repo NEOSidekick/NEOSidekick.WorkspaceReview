@@ -173,6 +173,13 @@
     display: inline-flex;
 }
 
+/* Without hover, as on touch screens, the button is always offered. */
+@media (hover: none) {
+    .subtreeButton.subtreeButton {
+        display: inline-flex;
+    }
+}
+
 .subtreeButton.subtreeButton:hover,
 .subtreeButton.subtreeButton:focus-visible,
 .subtreeButton.subtreeButtonActive {
