@@ -7,6 +7,8 @@ privilegeTargets:
     # policy interception, where only "Neos.Neos:AllControllerActions" matches
     # and abstains. This target restores the grant on the core controller's
     # actions for the same role that holds the module access grant in Neos.Neos.
+    # Like that grant it covers every action; which workspace an action may
+    # touch is checked by the controller.
     'NEOSidekick.WorkspaceReview:CoreWorkspacesControllerActions':
       label: 'Access to the inherited core workspace controller actions'
       matcher: 'method(public Neos\Neos\Controller\Module\Management\WorkspacesController->(?!initialize).*Action())'

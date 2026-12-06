@@ -149,8 +149,9 @@ yarn build     # or: yarn watch
 
 ## Technical implementation
 
-- `Configuration/Settings.yaml` replaces the controller of `management/workspaces` with `NEOSidekick\WorkspaceReview\Controller\Module\Management\WorkspacesController`, which extends the Neos core controller and overrides only `showAction`.
+- `Configuration/Settings.yaml` replaces the controller of `management/workspaces` with `NEOSidekick\WorkspaceReview\Controller\Module\Management\WorkspacesController`, which extends the Neos core controller. It replaces `showAction` and checks the current user's rights on the workspace before every action that takes one.
 - `Configuration/Policy.yaml` grants the inherited core controller actions, the resolver and the preview to `Neos.Neos:AbstractEditor`. Without the first grant, the module's method-based privilege matching would return 403 after the controller replacement.
+- The grants cover all actions alike, whatever the workspace. The controller enforces the rules by which the module shows its buttons, through `UserService`: reviewing, discarding and rebasing need `currentUserCanReadWorkspace()` or `currentUserCanManageWorkspace()`, publishing additionally `currentUserCanPublishToWorkspace()` for the base workspace, and editing, updating and deleting `currentUserCanManageWorkspace()`. Posted nodes are checked by the workspace they live in.
 - `Domain\Service\ReviewService` carries a ported copy of the core's `computeSiteChanges()` grouping loop, because that method is protected and the GraphQL query is a separate request without a module controller instance.
 - `Domain\Service\NodeChangeService` is the type-aware replacement for the core's `renderContentChanges()`, `Domain\Diff\WordDiffer` the word-level diff and `Domain\Diff\RichTextDiffer` the markup-level comparison, which has no injected dependencies and no content repository knowledge.
 - `Controller/PreviewController.php` renders pages through `neos/workspace-review/preview` with the Fusion content cache disabled and `Cache-Control: no-store`.

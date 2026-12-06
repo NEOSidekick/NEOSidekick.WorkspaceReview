@@ -14,6 +14,7 @@ use Neos\ContentRepository\TypeConverter\NodeConverter;
 use Neos\Flow\Annotations as Flow;
 use Neos\Flow\Mvc\Routing\UriBuilder;
 use Neos\Flow\Mvc\View\ViewInterface;
+use Neos\Flow\Security\Exception\AccessDeniedException;
 use Neos\FluidAdaptor\View\AbstractTemplateView;
 use Neos\Neos\Controller\Module\Management\WorkspacesController as NeosWorkspacesController;
 use NEOSidekick\WorkspaceReview\Domain\Service\PopupResultStore;
@@ -30,6 +31,11 @@ use NEOSidekick\WorkspaceReview\Domain\Service\PopupResultStore;
  * is the job of the read-only GraphQL API - and hands the React application
  * the workspace name, its endpoint and the module URIs of the actions the
  * review's buttons post to.
+ *
+ * Every action that takes a workspace or its nodes checks the current user's
+ * rights on it first, by the rules the module decides with which buttons it
+ * shows: who may read, publish to or manage a workspace. The privilege of
+ * the module covers all actions alike and knows nothing of the workspace.
  *
  * @Flow\Scope("singleton")
  */
@@ -168,6 +174,7 @@ class WorkspacesController extends NeosWorkspacesController
      */
     public function showAction(Workspace $workspace, ?string $document = null, array $documents = [], ?string $presentation = null)
     {
+        $this->requireReviewAccess($workspace);
         $isPopup = $presentation === self::PRESENTATION_POPUP;
         $documentList = $this->collectDocuments($document, $documents);
         $reviewArguments = $this->reviewArguments($documentList, $isPopup);
@@ -210,13 +217,25 @@ class WorkspacesController extends NeosWorkspacesController
      */
     public function publishOrDiscardNodesAction(array $nodes, $action, ?Workspace $selectedWorkspace = null)
     {
+        // The posted context paths name their workspace themselves, so each
+        // node is checked, not only the review they were posted from.
+        $convertedNodes = $this->convertNodes($nodes);
+        foreach ($convertedNodes as $node) {
+            $this->requireReviewAccess($node->getWorkspace());
+        }
         if ($selectedWorkspace !== null) {
+            // The core action publishes to the base of this workspace.
+            if ($action === 'publish') {
+                $this->requirePublishAccess($selectedWorkspace);
+            } else {
+                $this->requireReviewAccess($selectedWorkspace);
+            }
             $this->prepareReviewRedirect($selectedWorkspace);
             if ($this->reviewRedirect['popup'] && in_array($action, ['publish', 'discard'], true)) {
                 $this->pendingPopupResult = $this->describePopupResult(
                     $action,
                     $selectedWorkspace,
-                    $this->convertNodes($nodes)
+                    $convertedNodes
                 );
             }
         }
@@ -232,6 +251,7 @@ class WorkspacesController extends NeosWorkspacesController
      */
     public function publishWorkspaceAction(Workspace $workspace)
     {
+        $this->requirePublishAccess($workspace);
         $this->prepareReviewRedirect($workspace);
         if ($this->reviewRedirect['popup']) {
             $this->pendingPopupResult = $this->describePopupResult(
@@ -252,6 +272,7 @@ class WorkspacesController extends NeosWorkspacesController
      */
     public function discardWorkspaceAction(Workspace $workspace)
     {
+        $this->requireReviewAccess($workspace);
         $this->prepareReviewRedirect($workspace);
         if ($this->reviewRedirect['popup']) {
             $this->pendingPopupResult = $this->describePopupResult(
@@ -261,6 +282,112 @@ class WorkspacesController extends NeosWorkspacesController
             );
         }
         parent::discardWorkspaceAction($workspace);
+    }
+
+    /**
+     * @param Workspace $workspace
+     * @return void
+     */
+    public function editAction(Workspace $workspace)
+    {
+        $this->requireManagementAccess($workspace);
+        parent::editAction($workspace);
+    }
+
+    /**
+     * @param Workspace $workspace A workspace to update
+     * @return void
+     */
+    public function updateAction(Workspace $workspace)
+    {
+        $this->requireManagementAccess($workspace);
+        parent::updateAction($workspace);
+    }
+
+    /**
+     * @param Workspace $workspace A workspace to delete
+     * @return void
+     */
+    public function deleteAction(Workspace $workspace)
+    {
+        $this->requireManagementAccess($workspace);
+        parent::deleteAction($workspace);
+    }
+
+    /**
+     * @param NodeInterface $targetNode
+     * @param Workspace $targetWorkspace
+     * @return void
+     */
+    public function rebaseAndRedirectAction(NodeInterface $targetNode, Workspace $targetWorkspace)
+    {
+        $this->requireReviewAccess($targetWorkspace);
+        parent::rebaseAndRedirectAction($targetNode, $targetWorkspace);
+    }
+
+    /**
+     * @param NodeInterface $node
+     * @param Workspace $selectedWorkspace
+     */
+    public function publishNodeAction(NodeInterface $node, Workspace $selectedWorkspace)
+    {
+        $this->requirePublishAccess($node->getWorkspace());
+        parent::publishNodeAction($node, $selectedWorkspace);
+    }
+
+    /**
+     * @param NodeInterface $node
+     * @param Workspace $selectedWorkspace
+     */
+    public function discardNodeAction(NodeInterface $node, Workspace $selectedWorkspace)
+    {
+        $this->requireReviewAccess($node->getWorkspace());
+        parent::discardNodeAction($node, $selectedWorkspace);
+    }
+
+    /**
+     * The rule the GraphQL API and the preview apply to the changes of a
+     * workspace: readable are the user's own and the internal workspaces,
+     * and a private workspace of somebody else for those who manage it.
+     *
+     * @throws AccessDeniedException
+     */
+    protected function requireReviewAccess(Workspace $workspace): void
+    {
+        if (
+            !$this->userService->currentUserCanReadWorkspace($workspace)
+            && !$this->userService->currentUserCanManageWorkspace($workspace)
+        ) {
+            throw new AccessDeniedException('The current user may not review workspace "' . $workspace->getName() . '".', 1765000001);
+        }
+    }
+
+    /**
+     * Publishing is offered by the review only to those who may publish to
+     * the base workspace, see "canPublishToBase" of the ReviewService.
+     *
+     * @throws AccessDeniedException
+     */
+    protected function requirePublishAccess(Workspace $workspace): void
+    {
+        $this->requireReviewAccess($workspace);
+        $baseWorkspace = $workspace->getBaseWorkspace();
+        if ($baseWorkspace !== null && !$this->userService->currentUserCanPublishToWorkspace($baseWorkspace)) {
+            throw new AccessDeniedException('The current user may not publish workspace "' . $workspace->getName() . '" to its base workspace.', 1765000002);
+        }
+    }
+
+    /**
+     * Editing and deleting is offered by the workspace list only for the
+     * workspaces the user may manage, never for a personal workspace.
+     *
+     * @throws AccessDeniedException
+     */
+    protected function requireManagementAccess(Workspace $workspace): void
+    {
+        if (!$this->userService->currentUserCanManageWorkspace($workspace)) {
+            throw new AccessDeniedException('The current user may not manage workspace "' . $workspace->getName() . '".', 1765000003);
+        }
     }
 
     /**

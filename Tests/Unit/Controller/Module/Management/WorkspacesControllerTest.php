@@ -4,13 +4,21 @@ declare(strict_types=1);
 
 namespace NEOSidekick\WorkspaceReview\Tests\Unit\Controller\Module\Management;
 
+use Neos\ContentRepository\Domain\Model\NodeInterface;
 use Neos\ContentRepository\Domain\Model\Workspace;
+use Neos\Flow\Mvc\ActionRequest;
 use Neos\Flow\Mvc\View\ViewInterface;
+use Neos\Flow\Property\PropertyMapper;
+use Neos\Flow\Property\PropertyMappingConfiguration;
+use Neos\Flow\Security\Context as SecurityContext;
+use Neos\Flow\Security\Exception\AccessDeniedException;
 use Neos\Flow\Tests\UnitTestCase;
 use Neos\Flow\Package\PackageManager;
 use Neos\FluidAdaptor\View\StandaloneView;
 use Neos\FluidAdaptor\View\TemplatePaths;
 use Neos\FluidAdaptor\View\TemplateView;
+use Neos\Neos\Domain\Service\UserService;
+use Neos\Neos\Service\PublishingService;
 use NEOSidekick\WorkspaceReview\Controller\Module\Management\WorkspacesController;
 use NEOSidekick\WorkspaceReview\Domain\Service\PopupResultStore;
 
@@ -258,6 +266,185 @@ class WorkspacesControllerTest extends UnitTestCase
                 'Partials'
             )
         );
+    }
+
+    /**
+     * @return array<string, array{string, bool, bool, bool, bool}>
+     */
+    public static function workspaceActionCases(): array
+    {
+        // action, may read, may manage, may publish to the base workspace, action runs
+        return [
+            'show without access' => ['show', false, false, true, false],
+            'show a readable workspace' => ['show', true, false, false, true],
+            'show a managed workspace' => ['show', false, true, false, true],
+            'rebase onto a workspace without access' => ['rebaseAndRedirect', false, false, true, false],
+            'rebase onto a readable workspace' => ['rebaseAndRedirect', true, false, false, true],
+
+            'edit a workspace that is only readable' => ['edit', true, false, true, false],
+            'edit a managed workspace' => ['edit', false, true, false, true],
+            'update a workspace that is only readable' => ['update', true, false, true, false],
+            'update a managed workspace' => ['update', false, true, false, true],
+            'delete a workspace that is only readable' => ['delete', true, false, true, false],
+            'delete a managed workspace' => ['delete', false, true, false, true],
+
+            'discard a workspace without access' => ['discardWorkspace', false, false, true, false],
+            'discard a readable workspace' => ['discardWorkspace', true, false, false, true],
+            'discard a node without access' => ['discardNode', false, false, true, false],
+            'discard a node of a readable workspace' => ['discardNode', true, false, false, true],
+            'discard nodes without access' => ['discardNodes', false, false, true, false],
+            'discard nodes of a readable workspace' => ['discardNodes', true, false, false, true],
+
+            'publish a workspace without access' => ['publishWorkspace', false, false, true, false],
+            'publish a workspace without publishing to its base' => ['publishWorkspace', true, false, false, false],
+            'publish a readable workspace' => ['publishWorkspace', true, false, true, true],
+            'publish a managed workspace' => ['publishWorkspace', false, true, true, true],
+            'publish a node without access' => ['publishNode', false, false, true, false],
+            'publish a node without publishing to the base' => ['publishNode', true, false, false, false],
+            'publish a node of a readable workspace' => ['publishNode', true, false, true, true],
+            'publish nodes without access' => ['publishNodes', false, false, true, false],
+            'publish nodes without publishing to the base' => ['publishNodes', true, false, false, false],
+            'publish nodes of a readable workspace' => ['publishNodes', true, false, true, true],
+        ];
+    }
+
+    /**
+     * @test
+     * @dataProvider workspaceActionCases
+     */
+    public function workspaceActionsRunOnlyWithTheRightsTheModuleOffersThemFor(
+        string $action,
+        bool $canRead,
+        bool $canManage,
+        bool $canPublishToBase,
+        bool $runs
+    ): void {
+        $actionRan = new \LogicException('The action ran.');
+        $baseWorkspace = $this->createMock(Workspace::class);
+        $workspace = $this->createWorkspace($baseWorkspace, $actionRan);
+        $node = $this->createMock(NodeInterface::class);
+        $node->method('getWorkspace')->willReturn($workspace);
+        $controller = $this->createControllerWithRights($actionRan, $node, [
+            'read' => $canRead ? [$workspace] : [],
+            'manage' => $canManage ? [$workspace] : [],
+            'publish' => $canPublishToBase ? [$baseWorkspace] : [],
+        ]);
+
+        if ($runs) {
+            $this->expectExceptionObject($actionRan);
+        } else {
+            $this->expectException(AccessDeniedException::class);
+        }
+        match ($action) {
+            'show' => $controller->showAction($workspace),
+            'rebaseAndRedirect' => $controller->rebaseAndRedirectAction($node, $workspace),
+            'edit' => $controller->editAction($workspace),
+            'update' => $controller->updateAction($workspace),
+            'delete' => $controller->deleteAction($workspace),
+            'discardWorkspace' => $controller->discardWorkspaceAction($workspace),
+            'discardNode' => $controller->discardNodeAction($node, $workspace),
+            'discardNodes' => $controller->publishOrDiscardNodesAction(['/sites/site@review'], 'discard', $workspace),
+            'publishWorkspace' => $controller->publishWorkspaceAction($workspace),
+            'publishNode' => $controller->publishNodeAction($node, $workspace),
+            'publishNodes' => $controller->publishOrDiscardNodesAction(['/sites/site@review'], 'publish', $workspace),
+        };
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function nodeActions(): array
+    {
+        return [
+            'discard nodes' => ['discardNodes'],
+            'publish nodes' => ['publishNodes'],
+            'discard a node' => ['discardNode'],
+            'publish a node' => ['publishNode'],
+        ];
+    }
+
+    /**
+     * @test
+     * @dataProvider nodeActions
+     */
+    public function nodesOfAWorkspaceWithoutAccessCannotBeSmuggledIntoAnAccessibleReview(string $action): void
+    {
+        $actionRan = new \LogicException('The action ran.');
+        $baseWorkspace = $this->createMock(Workspace::class);
+        $reviewedWorkspace = $this->createWorkspace($baseWorkspace, $actionRan);
+        $foreignWorkspace = $this->createWorkspace($baseWorkspace, $actionRan);
+        $foreignNode = $this->createMock(NodeInterface::class);
+        $foreignNode->method('getWorkspace')->willReturn($foreignWorkspace);
+        $controller = $this->createControllerWithRights($actionRan, $foreignNode, [
+            'read' => [$reviewedWorkspace],
+            'manage' => [$reviewedWorkspace],
+            'publish' => [$baseWorkspace],
+        ]);
+
+        $this->expectException(AccessDeniedException::class);
+        match ($action) {
+            'discardNodes' => $controller->publishOrDiscardNodesAction(['/sites/site@foreign'], 'discard', $reviewedWorkspace),
+            'publishNodes' => $controller->publishOrDiscardNodesAction(['/sites/site@foreign'], 'publish', $reviewedWorkspace),
+            'discardNode' => $controller->discardNodeAction($foreignNode, $reviewedWorkspace),
+            'publishNode' => $controller->publishNodeAction($foreignNode, $reviewedWorkspace),
+        };
+    }
+
+    /**
+     * A workspace whose own data the controller reads only once an action
+     * runs: the access check has to be decided before that.
+     */
+    private function createWorkspace(Workspace $baseWorkspace, \Throwable $actionRan): Workspace
+    {
+        $workspace = $this->createMock(Workspace::class);
+        $workspace->method('getName')->willReturn('review');
+        $workspace->method('getBaseWorkspace')->willReturn($baseWorkspace);
+        $workspace->method('getTitle')->willThrowException($actionRan);
+        $workspace->method('isPersonalWorkspace')->willThrowException($actionRan);
+
+        return $workspace;
+    }
+
+    /**
+     * A controller whose collaborators beyond the access check all throw
+     * $actionRan, so a test tells "denied" from "the action went ahead".
+     *
+     * @param array{read: Workspace[], manage: Workspace[], publish: Workspace[]} $rights
+     */
+    private function createControllerWithRights(\Throwable $actionRan, NodeInterface $postedNode, array $rights): WorkspacesController
+    {
+        $userService = $this->createMock(UserService::class);
+        $userService->method('currentUserCanReadWorkspace')
+            ->willReturnCallback(static fn (Workspace $workspace): bool => in_array($workspace, $rights['read'], true));
+        $userService->method('currentUserCanManageWorkspace')
+            ->willReturnCallback(static fn (Workspace $workspace): bool => in_array($workspace, $rights['manage'], true));
+        $userService->method('currentUserCanPublishToWorkspace')
+            ->willReturnCallback(static fn (Workspace $workspace): bool => in_array($workspace, $rights['publish'], true));
+
+        $publishingService = $this->createMock(PublishingService::class);
+        foreach (['publishNode', 'discardNode', 'discardNodes', 'getUnpublishedNodes', 'getUnpublishedNodesCount'] as $method) {
+            $publishingService->method($method)->willThrowException($actionRan);
+        }
+        $view = $this->createMock(ViewInterface::class);
+        $view->method('assign')->willThrowException($actionRan);
+        $view->method('assignMultiple')->willThrowException($actionRan);
+        $request = $this->createMock(ActionRequest::class);
+        $request->method('hasArgument')->willThrowException($actionRan);
+        $securityContext = $this->createMock(SecurityContext::class);
+        $securityContext->method('getAccount')->willThrowException($actionRan);
+        $propertyMapper = $this->createMock(PropertyMapper::class);
+        $propertyMapper->method('buildPropertyMappingConfiguration')->willReturn(new PropertyMappingConfiguration());
+        $propertyMapper->method('convert')->willReturn($postedNode);
+
+        $controller = $this->createController();
+        $this->inject($controller, 'userService', $userService);
+        $this->inject($controller, 'publishingService', $publishingService);
+        $this->inject($controller, 'view', $view);
+        $this->inject($controller, 'request', $request);
+        $this->inject($controller, 'securityContext', $securityContext);
+        $this->inject($controller, 'propertyMapper', $propertyMapper);
+
+        return $controller;
     }
 
     /**
