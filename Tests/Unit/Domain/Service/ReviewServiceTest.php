@@ -9,6 +9,7 @@ use Neos\ContentRepository\Domain\Model\NodeType;
 use Neos\ContentRepository\Domain\Model\Workspace;
 use Neos\ContentRepository\Domain\Service\PublishingServiceInterface;
 use Neos\Flow\Tests\UnitTestCase;
+use Neos\Neos\Domain\Model\Site;
 use Neos\Neos\Domain\Repository\SiteRepository;
 use Neos\Neos\Domain\Service\ContentContext;
 use NEOSidekick\WorkspaceReview\Domain\Service\NodeChangeService;
@@ -47,6 +48,42 @@ class ReviewServiceTest extends UnitTestCase
         self::assertSame(
             ['/main/headline', ''],
             array_keys($siteChanges['example']['documents'][$dimensionHash]['herbst']['changes'])
+        );
+    }
+
+    /**
+     * @test
+     */
+    public function computeSiteChangesGroupsChangesInTwoNeosSitesUnderTheirOwnNeosSite(): void
+    {
+        $pageA = $this->createNode('/sites/site/about', ['language' => ['de']]);
+        $textA = $this->createNode('/sites/site/about/main/text', ['language' => ['de']]);
+        $pageB = $this->createNode('/sites/site-b/contact', ['language' => ['de']]);
+        $textB = $this->createNode('/sites/site-b/contact/main/text', ['language' => ['de']]);
+        $siteA = $this->createMock(Site::class);
+        $siteB = $this->createMock(Site::class);
+        $siteRepository = $this->createMock(SiteRepository::class);
+        $siteRepository->method('findOneByNodeName')->willReturnMap([['site', $siteA], ['site-b', $siteB]]);
+
+        $service = $this->createService(
+            [$textB, $textA, $pageB],
+            [$pageB, $pageA, $pageB],
+            static fn(NodeInterface $node): ?NodeInterface => null,
+            $siteRepository
+        );
+
+        $siteChanges = $service->computeSiteChanges($this->createMock(Workspace::class));
+
+        self::assertSame(['site', 'site-b'], array_keys($siteChanges));
+        self::assertSame($siteA, $siteChanges['site']['siteNode']);
+        self::assertSame($siteB, $siteChanges['site-b']['siteNode']);
+        $dimensionHash = array_key_first($siteChanges['site']['documents']);
+        self::assertSame(['about'], array_keys($siteChanges['site']['documents'][$dimensionHash]));
+        self::assertSame(['/main/text'], array_keys($siteChanges['site']['documents'][$dimensionHash]['about']['changes']));
+        self::assertSame(['contact'], array_keys($siteChanges['site-b']['documents'][$dimensionHash]));
+        self::assertSame(
+            ['/main/text', ''],
+            array_keys($siteChanges['site-b']['documents'][$dimensionHash]['contact']['changes'])
         );
     }
 
@@ -280,7 +317,7 @@ class ReviewServiceTest extends UnitTestCase
      * @param NodeInterface[] $documents the closest document per unpublished node, in the same order
      * @param callable $baseLookup answers the base workspace lookup for a node, as NodeChangeService::getOriginalNode() does
      */
-    private function createService(array $unpublishedNodes, array $documents, callable $baseLookup): ReviewService
+    private function createService(array $unpublishedNodes, array $documents, callable $baseLookup, ?SiteRepository $siteRepository = null): ReviewService
     {
         $publishingService = $this->createMock(PublishingServiceInterface::class);
         $publishingService->method('getUnpublishedNodes')->willReturn($unpublishedNodes);
@@ -288,8 +325,10 @@ class ReviewServiceTest extends UnitTestCase
         $nodeChangeService = $this->createMock(NodeChangeService::class);
         $nodeChangeService->method('getOriginalNode')->willReturnCallback($baseLookup);
 
-        $siteRepository = $this->createMock(SiteRepository::class);
-        $siteRepository->method('findOneByNodeName')->willReturn(null);
+        if ($siteRepository === null) {
+            $siteRepository = $this->createMock(SiteRepository::class);
+            $siteRepository->method('findOneByNodeName')->willReturn(null);
+        }
 
         $documentsByNode = new \SplObjectStorage();
         foreach ($unpublishedNodes as $index => $node) {
