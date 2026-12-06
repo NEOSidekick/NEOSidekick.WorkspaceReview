@@ -8,6 +8,7 @@ export * from './query';
 export * from './visualRegistry';
 export * from './popup';
 export * from './ReviewApplicationWrapper';
+export * from './domain/ancestors';
 export * from './domain/features';
 export * from './domain/pages';
 export * from './domain/viewMode';

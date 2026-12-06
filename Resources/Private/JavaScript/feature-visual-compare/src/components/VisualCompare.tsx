@@ -3,12 +3,13 @@ import { useEffect, useRef } from 'react';
 import classnames from 'classnames';
 import {
     STATUS_LABELS,
+    ancestorPathPrefix,
     changeStatusOf,
     registerVisualFrame,
     useIntl,
     useReviewActions,
 } from '@neosidekick/workspace-review-core';
-import type { ChangeStatus, ChangedPage } from '@neosidekick/workspace-review-core';
+import type { ChangeStatus, ChangedPage, Translate } from '@neosidekick/workspace-review-core';
 
 import styles from './VisualCompare.module.css';
 import { createVisualFrame } from '../frameDecorator';
@@ -21,13 +22,14 @@ interface VisualCompareProps {
 }
 
 /** What the change cards of a page know about each changed element. */
-function collectFrameChanges(page: ChangedPage): FrameChange[] {
+function collectFrameChanges(page: ChangedPage, translate: Translate): FrameChange[] {
     return page.changes.map((change) => ({
         identifier: change.identifier,
         changeId: change.id,
         status: changeStatusOf(change),
         label: change.label,
         type: change.typeLabel,
+        pathPrefix: ancestorPathPrefix(change.ancestors, translate),
         textDiffs: change.properties
             .filter((property) => property.kind === 'TEXT' && property.changedText && property.diffHtmlFull)
             .map((property) => ({ text: property.changedText as string, html: property.diffHtmlFull as string })),
@@ -62,7 +64,7 @@ export function VisualCompare({ page, hidden }: VisualCompareProps) {
                 basePreviewUri: page.basePreviewUri,
                 isNew: page.isNew,
                 isRemoved: page.isRemoved,
-                changes: collectFrameChanges(page),
+                changes: collectFrameChanges(page, translate),
                 labels: {
                     loading: translate('visual.loading', 'Loading the page…'),
                     unavailable: translate(

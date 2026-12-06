@@ -61,6 +61,17 @@ export interface NodeChange {
     lastModified: number;
     publishable: boolean;
     properties: PropertyChange[];
+    /** The content between the page and the element, top-down; empty for a top-level element. */
+    ancestors: NodeAncestor[];
+}
+
+export interface NodeAncestor {
+    node: NodeRef;
+    /** A plain content collection, named only where its parent has several. */
+    isCollection: boolean;
+    /** Position among the parent's children with the same label; null when the label is unique there. */
+    sameLabelPosition: number | null;
+    sameLabelCount: number;
 }
 
 export interface ChangedPage {

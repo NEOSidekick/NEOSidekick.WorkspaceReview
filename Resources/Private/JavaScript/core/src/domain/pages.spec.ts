@@ -45,6 +45,7 @@ function page(id: string, nodePath: string, changeCount: number) {
             isRemoved: false,
             lastModified: 1700000000 + index,
             publishable: true,
+            ancestors: [],
             properties: [],
         })),
     };
