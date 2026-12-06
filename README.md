@@ -2,7 +2,7 @@
 
 **Understand exactly what will change before publishing a Neos workspace.**
 
-The package replaces the review view of the Neos backend module *Management → Workspaces* with a React application: a page tree of the changed pages, one card per changed element with word-level text diffs, keyboard review, a visual compare of the rendered page and a review narrowed to selected pages. Publishing, discarding and the module path keep their existing behavior. Reviewing and previewing private workspaces requires backend access and permission to read or manage the workspace.
+The package replaces the review view of the Neos backend module *Management → Workspaces* with a React application: a page tree of the changed pages, one card per changed element with word-level text diffs, keyboard review, a visual compare of the rendered page and a review narrowed to selected pages. The *Review* button of the workspace list opens it. Reviewing and previewing private workspaces requires backend access and permission to read or manage the workspace.
 
 As AI agents like [NEOSidekick v3](https://neosidekick.com/) change content, having a review that shows all changes becomes essential.
 
@@ -15,6 +15,13 @@ As AI agents like [NEOSidekick v3](https://neosidekick.com/) change content, hav
 ![Annotated media review: red and green borders distinguish published and replacement images, gallery changes stay visible, and the footer counts the selected changes across pages.](Documentation/workspace-review-media.png)
 
 ![Annotated help dialogs: native recursive publishing and discarding scope, plus keyboard shortcuts for pages, changes and views.](Documentation/workspace-review-workflow.png)
+
+## Compatibility
+
+| Version | Branch | Neos | PHP |
+| --- | --- | --- | --- |
+| 2.x | [`2.x`](https://github.com/NEOSidekick/NEOSidekick.WorkspaceReview/tree/2.x) | 9.0, 9.1 | 8.3+ |
+| 1.x | [`1.x`](https://github.com/NEOSidekick/NEOSidekick.WorkspaceReview/tree/1.x) | 8.3, 8.4 | 8.2+ |
 
 ## Installation
 

@@ -59,7 +59,7 @@ no real event or venue claim. The fixture file is included to recreate the media
 
 ## Recreate the views
 
-1. Start the local NeosPackageDevelopment project with this package linked and its
+1. Start the local Neos9PackageDevelopment project with this package linked and its
    frontend assets built. Visual comparison must be enabled on this Fusion-rendered
    website.
 2. Set **User Settings → Interface Language → English** and save the user.
@@ -72,7 +72,7 @@ no real event or venue claim. The fixture file is included to recreate the media
 4. Prepare the published baseline before making the draft edits in the table above.
    Use English copy in both versions. Preserve the existing local drafts when using
    the current database; publishing or discarding them removes the comparison.
-5. Open **Management → Workspaces → your workspace**. The full workspace should
+5. Open **Management → Workspaces** and click **Review** on your workspace. The full workspace should
    contain four changed pages and eleven elements. Select Autumn Program 2026 in
    the sidebar. Capture its first three cards, then scroll to the moved Concerts
    card for the position excerpt.
