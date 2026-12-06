@@ -55,7 +55,8 @@ type ChangedPage {
   basePreviewUri: String
   # backend preview URI of the page in the workspace
   openUri: String
-  # the page in the Neos UI, which opens the current user's own workspace
+  # the page in the Neos UI, which opens the current user's own workspace;
+  # on the primary domain of the page's Neos site unless the backend runs on one of its domains
   editUri: String
   # page order
   changes: [NodeChange!]!

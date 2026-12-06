@@ -8,6 +8,7 @@ namespace NEOSidekick\WorkspaceReview\Domain\Service;
  * This file is part of the NEOSidekick.WorkspaceReview package.
  */
 
+use GuzzleHttp\Psr7\Uri;
 use Neos\ContentRepository\Core\ContentRepository;
 use Neos\ContentRepository\Core\Projection\ContentGraph\Node;
 use Neos\ContentRepository\Core\Projection\ContentGraph\VisibilityConstraints;
@@ -74,6 +75,12 @@ class ReviewService
      * @var NodeAccessService
      */
     protected $nodeAccessService;
+
+    /**
+     * @Flow\Inject
+     * @var SiteDomainService
+     */
+    protected $siteDomainService;
 
     /**
      * @Flow\Inject
@@ -358,20 +365,25 @@ class ReviewService
 
     /**
      * The page in the Neos UI, which always opens the current user's own
-     * workspace.
+     * workspace, on a domain of the page's Neos site: the Neos UI takes its
+     * Neos site from the request's domain.
      */
     protected function buildEditUri(Node $documentNode, ActionRequest $request): ?string
     {
         $uriBuilder = new UriBuilder();
         $uriBuilder->setRequest($request->getMainRequest());
         try {
-            return $uriBuilder->reset()
+            $uri = $uriBuilder->reset()
                 ->setCreateAbsoluteUri(false)
                 ->setFormat('html')
                 ->uriFor('index', ['node' => NodeAddress::fromNode($documentNode)->toJson()], 'Backend', 'Neos.Neos.Ui');
         } catch (\Throwable $exception) {
             return null;
         }
+        $siteNode = $this->findSiteNode($documentNode);
+        $site = $siteNode?->name === null ? null : $this->siteRepository->findOneByNodeName(SiteNodeName::fromNodeName($siteNode->name));
+        $requestUri = $request->getMainRequest()->getHttpRequest()->getUri();
+        return (string)$this->siteDomainService->onDomainOfSite(new Uri($uri), $site, $requestUri);
     }
 
     /**

@@ -34,6 +34,12 @@ Each page shows either the change list or the visual compare, which renders the 
 
 The switch above the review stream, or **Shift+D**, sets the view of every page. The review remembers this default in the browser. The eye or list button in a page's header, or **D** on that page, switches only that page, also when it is collapsed; this choice lasts while the review is open. While pages differ from the default, a note next to the switch counts them, and setting the default again switches them back. "Show in list" on a marker switches only that page to the change list. With a single page, the switch and **D** act on that page and the button in its header is left out. The marker legend shows while at least one page is in the visual compare.
 
+### Pages of other Neos sites
+
+In a website with several Neos sites, the visual compare and the **Open** button render every page with its own Neos site, because Neos 9 resolves the Neos site of a preview from the page. The Neos editor takes its Neos site from the domain it is open on, so the **Edit** button of a page of another Neos site leads to the primary domain of that site.
+
+The backend session belongs to one domain. Without a session on the other domain, Neos first shows its login page there; after the login it continues to the page. The editor logs in once per domain and browser session.
+
 ### Keyboard review
 
 | Keys | Action |
