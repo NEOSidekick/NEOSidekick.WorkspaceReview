@@ -6,6 +6,7 @@ import {
     SrOnly,
     countChangedNodes,
     elementCountLabel,
+    isAnyPageVisual,
     pageCountLabel,
     translateWithLabel,
     useIntl,
@@ -35,7 +36,7 @@ export function ChangeList() {
         subtreeSite,
     } = useReviewData();
     const actions = useReviewActions();
-    const { viewMode } = useReviewState();
+    const state = useReviewState();
 
     // The heading names the documents the review is narrowed to, otherwise the subtree.
     const [pageLabel, pageTemplate] = ((): [string | undefined, [string, string] | undefined] => {
@@ -129,7 +130,11 @@ export function ChangeList() {
                 </div>
                 {features.visualCompare && <ModeSwitch />}
             </div>
-            {features.visualCompare && viewMode === 'visual' && <Legend />}
+            {features.visualCompare &&
+                isAnyPageVisual(
+                    state,
+                    pages.map((page) => page.id),
+                ) && <Legend />}
             {pages.map((page, pageIndex) => (
                 <PageSection key={page.id} page={page} pageIndex={pageIndex} />
             ))}
