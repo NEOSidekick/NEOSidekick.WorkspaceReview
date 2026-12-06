@@ -171,7 +171,7 @@ const KEYS = Object.keys(VARIANTS);
 const params = new URLSearchParams(location.search);
 let variant = KEYS.includes(params.get('variant')) ? params.get('variant') : 'A';
 let where = params.get('where') === 'compare' ? 'compare' : 'list';
-let mode = 'list';
+let mode = params.get('mode') === 'compare' ? 'compare' : 'list';
 
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ordinalText = (a) => (a.ordinal ? `<span class="ordinal">(${a.ordinal} of ${a.sameLabelCount})</span>` : '');
@@ -308,6 +308,7 @@ function render() {
     const url = new URL(location.href);
     url.searchParams.set('variant', variant);
     url.searchParams.set('where', where);
+    url.searchParams.set('mode', mode);
     history.replaceState(null, '', url);
 }
 
