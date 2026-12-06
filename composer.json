@@ -10,10 +10,12 @@
         }
     ],
     "require": {
-        "php": "^8.2",
-        "neos/neos": "^8.3",
+        "php": "^8.3",
+        "neos/neos": "^9.0",
+        "neos/workspace-ui": "^9.0",
+        "neos/neos-ui": "^9.0",
         "webonyx/graphql-php": "^0.13.8 || ^15.0",
-        "neos/diff": "*",
+        "neos/diff": "^9.0",
         "ext-dom": "*"
     },
     "conflict": {

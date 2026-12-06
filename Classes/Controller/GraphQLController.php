@@ -45,7 +45,7 @@ class GraphQLController extends ActionController
         // Query execution and resolver errors retain the application's normal error handling.
         @class_exists(\GraphQL\Validator\Rules\ValuesOfCorrectType::class);
         $schema = BuildSchema::build(file_get_contents($this->schemaSource));
-        $context = new ReviewContext($this->controllerContext);
+        $context = new ReviewContext($this->request);
         $root = ['workspace' => function ($source, array $arguments, ReviewContext $context): array {
             return $this->queryResolver->workspace(null, $arguments, $context);
         }];

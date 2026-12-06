@@ -2,6 +2,12 @@
 <xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">
     <file original="" product-name="NEOSidekick.WorkspaceReview" source-language="en" datatype="plaintext">
         <body>
+            <trans-unit id="module.label" xml:space="preserve">
+                <source>Review changes</source>
+            </trans-unit>
+            <trans-unit id="module.description" xml:space="preserve">
+                <source>Review, publish and discard the changes of a workspace.</source>
+            </trans-unit>
             <trans-unit id="navigation.pages" xml:space="preserve">
                 <source>Changed pages</source>
             </trans-unit>

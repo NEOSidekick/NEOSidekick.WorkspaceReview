@@ -8,23 +8,25 @@ namespace NEOSidekick\WorkspaceReview\GraphQL\Context;
  * This file is part of the NEOSidekick.WorkspaceReview package.
  */
 
-use Neos\Flow\Mvc\Controller\ControllerContext;
+use Neos\ContentRepository\Core\SharedModel\ContentRepository\ContentRepositoryId;
+use Neos\Flow\Mvc\ActionRequest;
+use Neos\Neos\FrontendRouting\SiteDetection\SiteDetectionResult;
 
-/** Holds the request context used to build the review's preview and frontend URIs. */
+/** Holds the request the review's preview and backend URIs are built for. */
 class ReviewContext
 {
-    /**
-     * @var ControllerContext
-     */
-    protected $controllerContext;
-
-    public function __construct(ControllerContext $controllerContext)
-    {
-        $this->controllerContext = $controllerContext;
+    public function __construct(
+        protected readonly ActionRequest $request
+    ) {
     }
 
-    public function getControllerContext(): ControllerContext
+    public function getRequest(): ActionRequest
     {
-        return $this->controllerContext;
+        return $this->request;
+    }
+
+    public function getContentRepositoryId(): ContentRepositoryId
+    {
+        return SiteDetectionResult::fromRequest($this->request->getHttpRequest())->contentRepositoryId;
     }
 }

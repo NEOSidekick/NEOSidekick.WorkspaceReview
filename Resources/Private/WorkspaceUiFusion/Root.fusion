@@ -1,0 +1,15 @@
+# The review button of the workspace list loads the core review into the page
+# through htmx. It asks this package's review module instead, whose "open"
+# action answers with an HX-Redirect, so htmx leaves for the review page.
+prototype(Neos.Workspace.Ui:Component.WorkspaceTableRow) {
+  @private.reviewWorkspaceUri = Neos.Fusion:ActionUri {
+    request = ${request.mainRequest}
+    package = 'Neos.Neos'
+    controller = 'Backend\\Module'
+    action = 'index'
+    arguments {
+      module = 'management/workspace-review'
+      moduleArguments = ${{'@action': 'open', '@format': 'htmx', workspace: props.workspaceListItem.name}}
+    }
+  }
+}

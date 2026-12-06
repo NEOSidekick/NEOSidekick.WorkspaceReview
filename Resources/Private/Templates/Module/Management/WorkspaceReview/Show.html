@@ -38,10 +38,10 @@
 			the moduleArguments namespace, the GraphQL one the "json" format its
 			route requires.</f:comment>
 			<div id="workspace-review-app"
-				 data-workspace="{selectedWorkspace.name}"
+				 data-workspace="{selectedWorkspace}"
 				 data-graphql="{graphQlUri}"
 				 data-features="{features}"
-				 data-uri-rebase="{rebaseUri}"
+				 data-uri-index="{indexUri}"
 				 data-uri-publish-workspace="{publishWorkspaceUri}"
 				 data-uri-discard-workspace="{discardWorkspaceUri}"
 				 data-uri-show="{showUri}"
@@ -51,8 +51,8 @@
 				 data-uri-exit="{exitUri}"></div>
 		</f:then>
 		<f:else>
-			<legend>{neos:backend.translate(id: 'workspaces.unpublishedChanges', source: 'Modules', package: 'Neos.Neos', arguments: {0: selectedWorkspaceLabel})}</legend>
-			<p>{neos:backend.translate(id: 'workspaces.thereAreNoUnpublishedChanges', source: 'Modules', package: 'Neos.Neos')}</p>
+			<legend>{neos:backend.translate(id: 'workspaces.unpublishedChanges', source: 'Main', package: 'Neos.Workspace.Ui', arguments: {0: selectedWorkspaceLabel})}</legend>
+			<p>{neos:backend.translate(id: 'workspaces.thereAreNoUnpublishedChanges', source: 'Main', package: 'Neos.Workspace.Ui')}</p>
 			<div class="neos-footer">
 				<div class="pull-left">
 					<f:if condition="{presentation} == 'popup'">
@@ -65,7 +65,7 @@
 									data-uri-exit="{exitUri}">{neos:backend.translate(id: 'actions.close', value: 'Close', source: 'Main', package: 'NEOSidekick.WorkspaceReview')}</button>
 						</f:then>
 						<f:else>
-							<f:link.action action="index" class="neos-button">{neos:backend.translate(id: 'actions.goToWorkspaces', value: 'Go to workspaces', source: 'Main', package: 'NEOSidekick.WorkspaceReview')}</f:link.action>
+							<a href="{indexUri}" class="neos-button">{neos:backend.translate(id: 'actions.goToWorkspaces', value: 'Go to workspaces', source: 'Main', package: 'NEOSidekick.WorkspaceReview')}</a>
 						</f:else>
 					</f:if>
 				</div>

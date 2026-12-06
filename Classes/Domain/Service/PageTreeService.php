@@ -8,7 +8,7 @@ namespace NEOSidekick\WorkspaceReview\Domain\Service;
  * This file is part of the NEOSidekick.WorkspaceReview package.
  */
 
-use Neos\ContentRepository\Domain\Model\NodeInterface;
+use Neos\ContentRepository\Core\Projection\ContentGraph\Node;
 use Neos\Flow\Annotations as Flow;
 
 /**
@@ -21,6 +21,12 @@ use Neos\Flow\Annotations as Flow;
 class PageTreeService
 {
     /**
+     * @Flow\Inject
+     * @var NodeAccessService
+     */
+    protected $nodeAccessService;
+
+    /**
      * Flattens the changed documents of one site and dimension into page-tree
      * order. Unchanged pages between the site and a changed page are listed
      * as ancestors, so the index reads as a tree rather than as a list of
@@ -29,7 +35,7 @@ class PageTreeService
      * followed by a deeper entry are flagged as having children.
      *
      * @param array<string, array<string, mixed>> $documents changed documents keyed by their path below the site node
-     * @return array<int, array{node: NodeInterface, depth: int, document: array<string, mixed>|null, hasChildren: bool}>
+     * @return array<int, array{node: Node, depth: int, document: array<string, mixed>|null, hasChildren: bool}>
      */
     public function computePageTree(array $documents): array
     {
@@ -38,7 +44,7 @@ class PageTreeService
             $segments = $documentPath === '' ? [] : explode('/', (string)$documentPath);
             $node = $document['documentNode'];
             for ($depth = count($segments) - 1; $depth >= 1; $depth--) {
-                $node = $node->getParent();
+                $node = $this->nodeAccessService->parent($node);
                 $ancestorPath = implode('/', array_slice($segments, 0, $depth));
                 // A changed or already listed ancestor has had its own ancestors listed.
                 if ($node === null || isset($documents[$ancestorPath]) || isset($entries[$ancestorPath])) {
@@ -62,20 +68,20 @@ class PageTreeService
     }
 
     /**
-     * The core lists the changes of a document in the order the repository
-     * returns them, which is roughly the order they were made in. Reviewers
-     * read a page top to bottom, so the changes follow the page instead:
-     * sorted by the sorting indices from the document down to the node, an
-     * ancestor ahead of its descendants. Keys (relative paths) are kept.
+     * The core lists the changes of a document by their paths. Reviewers read
+     * a page top to bottom, so the changes follow the page instead: sorted by
+     * the positions among their siblings from the document down to the node,
+     * an ancestor ahead of its descendants. Keys (relative paths) are kept.
      *
      * @param array<string, array<string, mixed>> $changes
      * @return array<string, array<string, mixed>>
      */
-    public function sortChangesInPageOrder(array $changes, NodeInterface $documentNode): array
+    public function sortChangesInPageOrder(array $changes, Node $documentNode): array
     {
         $positions = [];
+        $siblingOrders = [];
         foreach ($changes as $relativePath => $change) {
-            $positions[$relativePath] = $this->pagePositionOf($change['node'], $documentNode);
+            $positions[$relativePath] = $this->pagePositionOf($change['node'], $documentNode, $siblingOrders);
         }
         uksort($changes, function ($a, $b) use ($positions): int {
             return $this->comparePagePositions($positions[$a], $positions[$b]) ?: strcmp((string)$a, (string)$b);
@@ -103,18 +109,31 @@ class PageTreeService
     }
 
     /**
-     * The sorting indices of the nodes between the document and the given
-     * node, top-down; comparing two such lists element by element yields the
-     * order in which the nodes appear on the page.
+     * The positions among their siblings of the nodes between the document
+     * and the given node, top-down; comparing two such lists element by
+     * element yields the order in which the nodes appear on the page.
      *
+     * @param array<string, string[]> $siblingOrders child ids per parent id, shared between the calls of one sort
      * @return int[]
      */
-    protected function pagePositionOf(NodeInterface $node, NodeInterface $documentNode): array
+    protected function pagePositionOf(Node $node, Node $documentNode, array &$siblingOrders): array
     {
-        $indices = [];
-        for ($current = $node; $current !== null && $current->getPath() !== $documentNode->getPath(); $current = $current->getParent()) {
-            $indices[] = $current->getIndex();
+        $positions = [];
+        $current = $node;
+        while (!$current->aggregateId->equals($documentNode->aggregateId)) {
+            $parent = $this->nodeAccessService->parent($current);
+            if ($parent === null) {
+                break;
+            }
+            $parentId = $parent->aggregateId->value;
+            $siblingOrders[$parentId] ??= array_map(
+                static fn(Node $child): string => $child->aggregateId->value,
+                $this->nodeAccessService->children($parent)
+            );
+            $position = array_search($current->aggregateId->value, $siblingOrders[$parentId], true);
+            $positions[] = $position === false ? PHP_INT_MAX : $position;
+            $current = $parent;
         }
-        return array_reverse($indices);
+        return array_reverse($positions);
     }
 }

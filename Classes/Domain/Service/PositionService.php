@@ -8,13 +8,12 @@ namespace NEOSidekick\WorkspaceReview\Domain\Service;
  * This file is part of the NEOSidekick.WorkspaceReview package.
  */
 
-use Neos\ContentRepository\Domain\Model\NodeInterface;
+use Neos\ContentRepository\Core\Projection\ContentGraph\Node;
 use Neos\Flow\Annotations as Flow;
 
 /**
- * States where a node sits among its siblings ("2 of 5"), because the raw
- * sorting index is a sparse internal number ("100 → 150") that tells a
- * reviewer nothing about what moved.
+ * States where a node sits among its siblings ("2 of 5"). The content
+ * repository stores no position of its own, only the order of the siblings.
  *
  * @Flow\Scope("singleton")
  */
@@ -27,27 +26,34 @@ class PositionService
     protected $propertyLabelService;
 
     /**
-     * Describes a changed sorting index as the node's position among its
-     * siblings. The answer is already a PropertyChange of the SDL, so no
-     * mapping sits between this service and the API. Returns null when no
-     * position can be stated honestly.
+     * @Flow\Inject
+     * @var NodeAccessService
+     */
+    protected $nodeAccessService;
+
+    /**
+     * Describes a change of the node's place among its siblings. The answer is
+     * already a PropertyChange of the SDL, so no mapping sits between this
+     * service and the API. Returns null when the position did not change or
+     * cannot be stated honestly.
      *
+     * @param bool $isMoved whether the content repository recorded a move of the node
      * @return array<string, mixed>|null
      */
-    public function renderPositionChange(NodeInterface $originalNode, NodeInterface $changedNode): ?array
+    public function renderPositionChange(Node $originalNode, Node $changedNode, bool $isMoved): ?array
     {
-        $originalParent = $originalNode->getParent();
-        $changedParent = $changedNode->getParent();
+        $originalParent = $this->nodeAccessService->parent($originalNode);
+        $changedParent = $this->nodeAccessService->parent($changedNode);
         if ($originalParent === null || $changedParent === null) {
-            return $this->renderRawPositionChange($originalNode, $changedNode);
+            return null;
         }
-        if ($originalParent->getPath() !== $changedParent->getPath()) {
+        if (!$originalParent->aggregateId->equals($changedParent->aggregateId)) {
             // Ordinals of two different sibling lists are not comparable; the
             // path entry and the "moved" badge already tell that story.
             return null;
         }
 
-        $nodeTypeFilter = $changedNode->getNodeType()->isOfType('Neos.Neos:Document')
+        $nodeTypeFilter = $this->nodeAccessService->isDocument($changedNode)
             ? 'Neos.Neos:Document'
             : '!Neos.Neos:Document';
         $originalSiblings = $this->collectSiblingIdentifiers($originalParent, $nodeTypeFilter);
@@ -57,17 +63,20 @@ class PositionService
         // both sides are ranked among the siblings they share.
         $sharedSiblings = array_intersect($originalSiblings, $changedSiblings);
 
-        $originalPosition = $this->findSiblingPosition($originalSiblings, $sharedSiblings, $originalNode->getIdentifier());
-        $changedPosition = $this->findSiblingPosition($changedSiblings, $sharedSiblings, $changedNode->getIdentifier());
+        $originalPosition = $this->findSiblingPosition($originalSiblings, $sharedSiblings, $originalNode->aggregateId->value);
+        $changedPosition = $this->findSiblingPosition($changedSiblings, $sharedSiblings, $changedNode->aggregateId->value);
         if ($originalPosition === null || $changedPosition === null) {
-            return $this->renderRawPositionChange($originalNode, $changedNode);
+            return null;
         }
 
         $propertyLabel = $this->propertyLabelService->translate('system.position');
         if ($originalPosition['ordinal'] === $changedPosition['ordinal']) {
-            // Re-sorting the siblings or inserting one above renumbers indices,
-            // so a node can get a new index while keeping the place the reader
-            // sees it in relative to the elements that already existed.
+            if (!$isMoved) {
+                return null;
+            }
+            // Moved and moved back, or moved relative to a sibling that was
+            // created or deleted in this workspace: the place among the
+            // elements that already existed stays the same.
             return [
                 'kind' => 'NOTE',
                 'label' => $propertyLabel,
@@ -83,37 +92,20 @@ class PositionService
     }
 
     /**
-     * Falls back to the raw sorting index when the node's surroundings are
-     * unavailable: an unexplained number still beats hiding the change.
-     *
-     * @return array<string, mixed>
-     */
-    protected function renderRawPositionChange(NodeInterface $originalNode, NodeInterface $changedNode): array
-    {
-        return [
-            'kind' => 'VALUE',
-            'label' => $this->propertyLabelService->translate('system.position'),
-            'original' => (string)$originalNode->getIndex(),
-            'changed' => (string)$changedNode->getIndex(),
-        ];
-    }
-
-    /**
      * Reads the identifiers of the parent's children in document order, limited
      * to the node's own kind: a page is ordered among pages, a content element
-     * among the elements of its collection. The list is read in the node's own
-     * context, which shows hidden and removed nodes alike, so the ordinals of
-     * the base and the user workspace stay comparable.
+     * among the elements of its collection. The list is read without
+     * visibility constraints, which shows hidden and removed nodes alike, so
+     * the ordinals of the base and the user workspace stay comparable.
      *
      * @return string[]
      */
-    protected function collectSiblingIdentifiers(NodeInterface $parent, string $nodeTypeFilter): array
+    protected function collectSiblingIdentifiers(Node $parent, string $nodeTypeFilter): array
     {
-        $identifiers = [];
-        foreach ($parent->getChildNodes($nodeTypeFilter) as $sibling) {
-            $identifiers[] = $sibling->getIdentifier();
-        }
-        return $identifiers;
+        return array_map(
+            static fn(Node $sibling): string => $sibling->aggregateId->value,
+            $this->nodeAccessService->children($parent, $nodeTypeFilter)
+        );
     }
 
     /**
