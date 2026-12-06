@@ -200,6 +200,21 @@ class ReviewServiceTest extends UnitTestCase
     }
 
     /**
+     * The site node is a changed document whose parent is the sites root,
+     * which is no content, so it has no path.
+     *
+     * @test
+     */
+    public function buildAncestorsGivesTheSiteNodeNoPath(): void
+    {
+        $sitesRoot = $this->createTreeNode('sites', 'Neos.Neos:Sites (sites)', 'unstructured', $this->createTreeNode('root', '', 'unstructured'));
+        $site = $this->createTreeNode('site', 'Homepage', 'Neos.Neos:Document', $sitesRoot);
+        $this->setChildren($sitesRoot, [$site]);
+
+        self::assertSame([], $this->createAncestorService()->buildAncestors($site));
+    }
+
+    /**
      * @param array<int, array<string, mixed>> $ancestors
      * @return array<int, array<string, mixed>>
      */

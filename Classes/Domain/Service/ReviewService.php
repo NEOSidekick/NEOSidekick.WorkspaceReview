@@ -269,8 +269,12 @@ class ReviewService
     {
         $ancestors = [];
         for ($current = $node->getParent(); $current !== null; $current = $current->getParent()) {
+            // Above the content of a page lie documents, or for the site
+            // node itself the sites root.
+            $isContent = $current->getNodeType()->isOfType('Neos.Neos:Content')
+                || $current->getNodeType()->isOfType('Neos.Neos:ContentCollection');
             $parent = $current->getParent();
-            if ($parent === null || $current->getNodeType()->isOfType('Neos.Neos:Document')) {
+            if ($parent === null || !$isContent) {
                 break;
             }
             $siblings = $parent->getChildNodes();
