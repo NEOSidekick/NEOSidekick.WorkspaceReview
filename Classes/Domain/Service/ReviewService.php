@@ -8,6 +8,7 @@ namespace NEOSidekick\WorkspaceReview\Domain\Service;
  * This file is part of the NEOSidekick.WorkspaceReview package.
  */
 
+use GuzzleHttp\Psr7\Uri;
 use Neos\ContentRepository\Domain\Model\NodeInterface;
 use Neos\ContentRepository\Domain\Model\Workspace;
 use Neos\ContentRepository\Utility;
@@ -73,6 +74,12 @@ class ReviewService
      * @var LinkingService
      */
     protected $linkingService;
+
+    /**
+     * @Flow\Inject
+     * @var SiteDomainService
+     */
+    protected $siteDomainService;
 
     /**
      * @Flow\Inject
@@ -322,19 +329,22 @@ class ReviewService
     }
 
     /**
-     * The frontend URI of the page in the reviewed workspace. The format has
+     * The frontend URI of the page in the reviewed workspace, on a domain of
+     * the page's Neos site. The format has
      * to be stated: the GraphQL request is a JSON one, and createNodeUri would
      * otherwise inherit that format, for which no frontend route resolves.
      */
     protected function buildOpenUri(NodeInterface $documentNode, ControllerContext $controllerContext): ?string
     {
         try {
-            return $this->linkingService->createNodeUri($controllerContext, $documentNode, null, 'html', true);
+            $uri = $this->linkingService->createNodeUri($controllerContext, $documentNode, null, 'html', true);
         } catch (\Throwable $exception) {
             // A removed page or one outside a site has no frontend URI; the
             // review still lists its changes.
             return null;
         }
+        $requestUri = $controllerContext->getRequest()->getMainRequest()->getHttpRequest()->getUri();
+        return (string)$this->siteDomainService->onDomainOfNodeSite(new Uri($uri), $documentNode, $requestUri);
     }
 
     /**
