@@ -12,6 +12,7 @@ use Neos\Flow\Tests\UnitTestCase;
 use Neos\Neos\Domain\Repository\SiteRepository;
 use Neos\Neos\Domain\Service\ContentContext;
 use NEOSidekick\WorkspaceReview\Domain\Service\NodeChangeService;
+use NEOSidekick\WorkspaceReview\Domain\Service\PropertyLabelService;
 use NEOSidekick\WorkspaceReview\Domain\Service\ReviewService;
 
 class ReviewServiceTest extends UnitTestCase
@@ -138,6 +139,140 @@ class ReviewServiceTest extends UnitTestCase
         }
 
         self::assertSame([false, true], $flags);
+    }
+
+    /**
+     * Two sections share the label "FAQ": the path of an entry names the one
+     * it sits in by its position among them. The single items collection of a
+     * section and the main collection of the page add nothing.
+     *
+     * @test
+     */
+    public function buildAncestorsNamesASectionThatSharesItsLabelByItsPosition(): void
+    {
+        $page = $this->createTreeNode('page', 'Text Hero', 'Neos.Neos:Document');
+        $main = $this->createTreeNode('main', 'Main', 'Neos.Neos:ContentCollection', $page);
+        $firstFaq = $this->createTreeNode('faq1', 'FAQ', 'Neos.Neos:Content', $main);
+        $secondFaq = $this->createTreeNode('faq2', 'FAQ', 'Neos.Neos:Content', $main);
+        $items = $this->createTreeNode('items', 'Items', 'Neos.Neos:ContentCollection', $secondFaq);
+        $entry = $this->createTreeNode('entry', 'Question', 'Neos.Neos:Content', $items);
+        $this->setChildren($page, [$main]);
+        $this->setChildren($main, [$firstFaq, $secondFaq]);
+        $this->setChildren($secondFaq, [$items]);
+        $this->setChildren($items, [$entry]);
+
+        self::assertSame(
+            [['label' => 'FAQ', 'isCollection' => false, 'sameLabelPosition' => 2, 'sameLabelCount' => 2]],
+            $this->summarize($this->createAncestorService()->buildAncestors($entry))
+        );
+    }
+
+    /**
+     * A form keeps its fields and actions in two collections, so the path names
+     * the collection an element sits in. An element directly in the page's
+     * collection is top-level and has no path.
+     *
+     * @test
+     */
+    public function buildAncestorsNamesACollectionOnlyWhereItsParentHasSeveral(): void
+    {
+        $page = $this->createTreeNode('page', 'Contact', 'Neos.Neos:Document');
+        $main = $this->createTreeNode('main', 'Main', 'Neos.Neos:ContentCollection', $page);
+        $form = $this->createTreeNode('form', 'Form', 'Neos.Neos:Content', $main);
+        $fields = $this->createTreeNode('fields', 'Fields', 'Neos.Neos:ContentCollection', $form);
+        $actions = $this->createTreeNode('actions', 'Actions', 'Neos.Neos:ContentCollection', $form);
+        $field = $this->createTreeNode('field', 'E-Mail', 'Neos.Neos:Content', $fields);
+        $this->setChildren($page, [$main]);
+        $this->setChildren($main, [$form]);
+        $this->setChildren($form, [$fields, $actions]);
+        $this->setChildren($fields, [$field]);
+
+        $service = $this->createAncestorService();
+
+        self::assertSame(
+            [
+                ['label' => 'Form', 'isCollection' => false, 'sameLabelPosition' => null, 'sameLabelCount' => 1],
+                ['label' => 'Fields', 'isCollection' => true, 'sameLabelPosition' => null, 'sameLabelCount' => 1],
+            ],
+            $this->summarize($service->buildAncestors($field))
+        );
+        self::assertSame([], $service->buildAncestors($form));
+    }
+
+    /**
+     * The site node is a changed document whose parent is the sites root,
+     * which is no content, so it has no path.
+     *
+     * @test
+     */
+    public function buildAncestorsGivesTheSiteNodeNoPath(): void
+    {
+        $sitesRoot = $this->createTreeNode('sites', 'Neos.Neos:Sites (sites)', 'unstructured', $this->createTreeNode('root', '', 'unstructured'));
+        $site = $this->createTreeNode('site', 'Homepage', 'Neos.Neos:Document', $sitesRoot);
+        $this->setChildren($sitesRoot, [$site]);
+
+        self::assertSame([], $this->createAncestorService()->buildAncestors($site));
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $ancestors
+     * @return array<int, array<string, mixed>>
+     */
+    private function summarize(array $ancestors): array
+    {
+        return array_map(static fn(array $ancestor): array => [
+            'label' => $ancestor['node']['label'],
+            'isCollection' => $ancestor['isCollection'],
+            'sameLabelPosition' => $ancestor['sameLabelPosition'],
+            'sameLabelCount' => $ancestor['sameLabelCount'],
+        ], $ancestors);
+    }
+
+    private function createAncestorService(): ReviewService
+    {
+        return new class (new PropertyLabelService()) extends ReviewService {
+            public function __construct(PropertyLabelService $propertyLabelService)
+            {
+                $this->propertyLabelService = $propertyLabelService;
+            }
+
+            public function buildAncestors(NodeInterface $node): array
+            {
+                return parent::buildAncestors($node);
+            }
+
+            protected function buildNodeRef(NodeInterface $node): array
+            {
+                return ['identifier' => $node->getIdentifier(), 'label' => (string)$node->getLabel()];
+            }
+        };
+    }
+
+    /** @var array<string, NodeInterface[]> */
+    private array $children = [];
+
+    private function createTreeNode(string $identifier, string $label, string $type, ?NodeInterface $parent = null): NodeInterface
+    {
+        $nodeType = $this->createMock(NodeType::class);
+        $nodeType->method('isOfType')->willReturnCallback(
+            static fn(string $superType): bool => $superType === $type
+        );
+
+        $node = $this->createMock(NodeInterface::class);
+        $node->method('getIdentifier')->willReturn($identifier);
+        $node->method('getLabel')->willReturn($label);
+        $node->method('getNodeType')->willReturn($nodeType);
+        $node->method('getParent')->willReturn($parent);
+        $node->method('getChildNodes')->willReturnCallback(fn(): array => $this->children[$identifier] ?? []);
+        return $node;
+    }
+
+    /**
+     * @param NodeInterface[] $children
+     */
+    private function setChildren(NodeInterface $node, array $children): void
+    {
+        $this->children[$node->getIdentifier()] = $children;
     }
 
     /**

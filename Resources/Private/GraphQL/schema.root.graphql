@@ -76,6 +76,16 @@ type NodeChange {
   # false inside a new page (core: cantPublishSingleNodeInNewPage)
   publishable: Boolean!
   properties: [PropertyChange!]!
+  # the content between the page and the node, top-down; empty for a top-level element
+  ancestors: [NodeAncestor!]!
+}
+type NodeAncestor {
+  node: NodeRef!
+  # a plain content collection, named only where its parent has several
+  isCollection: Boolean!
+  # position among the parent's children with the same label; null when the label is unique there
+  sameLabelPosition: Int
+  sameLabelCount: Int!
 }
 
 enum PropertyChangeKind {

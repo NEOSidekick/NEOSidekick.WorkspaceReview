@@ -20,6 +20,8 @@ export interface FrameChange {
     status: ChangeStatus;
     label: string;
     type: string;
+    /** The element's ancestors as text ending with a separator; empty for a top-level element. */
+    pathPrefix: string;
     textDiffs: FrameTextDiff[];
 }
 
@@ -187,7 +189,7 @@ export function createVisualFrame(options: FrameOptions): VisualFrame {
             const item = host.ownerDocument.createElement('li');
             const button = host.ownerDocument.createElement('button');
             button.type = 'button';
-            button.textContent = [labels.statuses[change.status] || change.status, change.type, change.label]
+            button.textContent = [labels.statuses[change.status] || change.status, change.type, change.pathPrefix + change.label]
                 .filter(Boolean)
                 .join(' · ');
             button.title = labels.showInList;
@@ -204,7 +206,9 @@ export function createVisualFrame(options: FrameOptions): VisualFrame {
         const chip = target.createElement('button');
         chip.type = 'button';
         chip.className = 'neosidekick-review-halo__label';
-        chip.textContent = (labels.statuses[change.status] || change.status) + (change.type ? ` · ${change.type}` : '');
+        chip.textContent =
+            (labels.statuses[change.status] || change.status) +
+            (change.pathPrefix || change.type ? ` · ${change.pathPrefix}${change.type}` : '');
         chip.title = (change.label ? `${change.label} – ` : '') + labels.showInList;
         chip.addEventListener('click', (event) => {
             event.preventDefault();
