@@ -550,10 +550,6 @@
                 <source>All Neos sites ({0} changes)</source>
                 <target>Alle Neos-Sites ({0} Änderungen)</target>
             </trans-unit>
-            <trans-unit id="filter.siteOption" xml:space="preserve">
-                <source>{0} ({1})</source>
-                <target>{0} ({1})</target>
-            </trans-unit>
             <trans-unit id="filter.subtreeOption" xml:space="preserve">
                 <source>Subtree: {0}</source>
                 <target>Teilbaum: {0}</target>

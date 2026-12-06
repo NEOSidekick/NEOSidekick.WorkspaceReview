@@ -7,6 +7,7 @@ import {
     countChangedNodes,
     elementCountLabel,
     pageCountLabel,
+    translateWithLabel,
     useIntl,
     useReviewActions,
     useReviewData,
@@ -47,7 +48,7 @@ export function ChangeList() {
 
     const chip = subtree !== null && (
         <span className={styles.chip}>
-            {translate('filter.chip', 'Only: {0}', [subtreeLabel ?? ''])}
+            {translateWithLabel(translate, 'filter.chip', 'Only: {0}', subtreeLabel ?? '')}
             <button
                 type="button"
                 className={styles.chipRemove}
@@ -91,10 +92,11 @@ export function ChangeList() {
                         <Icon icon="info-circle" />
                         <span>
                             {documentCount === 0
-                                ? translate(
+                                ? translateWithLabel(
+                                      translate,
                                       'filter.noChangesInSubtree',
                                       'There are no unpublished changes on {0} or its subpages.',
-                                      [subtreeLabel ?? ''],
+                                      subtreeLabel ?? '',
                                   )
                                 : documentCount === 1
                                   ? translate('filter.noChanges', 'This page has no unpublished changes.')

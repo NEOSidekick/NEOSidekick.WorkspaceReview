@@ -1,5 +1,11 @@
 import * as React from 'react';
-import { countChangedNodes, useIntl, useReviewActions, useReviewData } from '@neosidekick/workspace-review-core';
+import {
+    countChangedNodes,
+    translateWithLabel,
+    useIntl,
+    useReviewActions,
+    useReviewData,
+} from '@neosidekick/workspace-review-core';
 
 import styles from './PageTree.module.css';
 
@@ -22,12 +28,12 @@ export function SiteSelect() {
             <option value="">{translate('filter.allSites', 'All Neos sites ({0} changes)', [total])}</option>
             {siteRoots.map((site) => (
                 <option key={site.nodePath} value={site.nodePath}>
-                    {translate('filter.siteOption', '{0} ({1})', [site.siteName, site.changeCount])}
+                    {site.siteName} ({site.changeCount})
                 </option>
             ))}
             {subtree !== null && !subtreeSite && (
                 <option value={subtree}>
-                    {translate('filter.subtreeOption', 'Subtree: {0}', [subtreeLabel ?? ''])}
+                    {translateWithLabel(translate, 'filter.subtreeOption', 'Subtree: {0}', subtreeLabel ?? '')}
                 </option>
             )}
         </select>

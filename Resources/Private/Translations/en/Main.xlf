@@ -411,9 +411,6 @@
             <trans-unit id="filter.allSites" xml:space="preserve">
                 <source>All Neos sites ({0} changes)</source>
             </trans-unit>
-            <trans-unit id="filter.siteOption" xml:space="preserve">
-                <source>{0} ({1})</source>
-            </trans-unit>
             <trans-unit id="filter.subtreeOption" xml:space="preserve">
                 <source>Subtree: {0}</source>
             </trans-unit>
