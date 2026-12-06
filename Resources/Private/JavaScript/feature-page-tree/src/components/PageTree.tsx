@@ -13,6 +13,7 @@ import {
 import styles from './PageTree.module.css';
 import { BackendBreadcrumb } from './BackendBreadcrumb';
 import { PageTreeRow } from './PageTreeRow';
+import { SiteSelect } from './SiteSelect';
 import { useCurrentPageTracking } from '../useCurrentPageTracking';
 
 const TITLE_ID = 'neosidekick-review-pages-title';
@@ -23,7 +24,7 @@ const TITLE_ID = 'neosidekick-review-pages-title';
  */
 export function PageTree() {
     const translate = useIntl();
-    const { treeRows, isPopup } = useReviewData();
+    const { treeRows, isPopup, isMultiSite } = useReviewData();
     const { activePageIndex } = useReviewState();
     const actions = useReviewActions();
     const listRef = useRef<HTMLUListElement>(null);
@@ -44,6 +45,7 @@ export function PageTree() {
                     <h2 className={styles.title} id={TITLE_ID}>
                         {translate('navigation.pages', 'Changed pages')}
                     </h2>
+                    {isMultiSite && <SiteSelect />}
                 </div>
                 <ul className={styles.list} ref={listRef}>
                     {treeRows.map((row) => (

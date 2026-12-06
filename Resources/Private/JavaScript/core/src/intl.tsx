@@ -29,6 +29,17 @@ function applyPlaceholders(fallback: string, args?: TranslateArguments): string 
     });
 }
 
+const PLACEHOLDER = '\u0000';
+
+/**
+ * Translates a sentence with one label in it. The backend catalogue escapes
+ * its arguments as HTML, which React would show as entities, so the label is
+ * put in after the translation.
+ */
+export function translateWithLabel(translate: Translate, id: string, fallback: string, label: string): string {
+    return translate(id, fallback, [PLACEHOLDER]).split(PLACEHOLDER).join(label);
+}
+
 export function IntlProvider({ translate, children }: { translate: Translate; children: React.ReactNode }) {
     return <IntlContext.Provider value={translate}>{children}</IntlContext.Provider>;
 }

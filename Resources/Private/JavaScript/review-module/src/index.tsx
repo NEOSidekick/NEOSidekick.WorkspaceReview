@@ -66,6 +66,7 @@ function bootstrap(): void {
                 workspaceName={workspaceName}
                 features={parseFeatureFlags(root.dataset.features)}
                 documentFilters={parseDocumentFilters(root.dataset.documents)}
+                initialSubtree={root.dataset.subtree || null}
                 uris={uris}
                 isPopup={root.dataset.presentation === POPUP_PRESENTATION}
                 popupResults={parsePopupResults(root.dataset.popupResults)}

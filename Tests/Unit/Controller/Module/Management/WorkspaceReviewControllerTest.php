@@ -111,10 +111,25 @@ class WorkspaceReviewControllerTest extends UnitTestCase
             $controller = $this->createController();
             $this->inject($controller, 'uriBuilder', $uriBuilder);
 
-            $location = $this->redirectLocation(fn() => $controller->redirectToReviewForTest($this->createWorkspace('review'), ['documents' => ['page'], 'popup' => $popup], null));
+            $location = $this->redirectLocation(fn() => $controller->redirectToReviewForTest($this->createWorkspace('review'), ['documents' => ['page'], 'subtree' => null, 'popup' => $popup], null));
 
             self::assertSame('/review', $location);
         }
+    }
+
+    #[Test]
+    public function aPublishingActionReturnsToTheReviewOfItsSubtree(): void
+    {
+        $uriBuilder = $this->createMock(UriBuilder::class);
+        $uriBuilder->expects(self::once())->method('uriFor')
+            ->with('show', ['workspace' => 'review', 'documents' => ['page'], 'subtree' => '/sites/site-b', 'presentation' => 'popup'])
+            ->willReturn('/review');
+        $controller = $this->createController();
+        $this->inject($controller, 'uriBuilder', $uriBuilder);
+
+        $location = $this->redirectLocation(fn() => $controller->redirectToReviewForTest($this->createWorkspace('review'), ['documents' => ['page'], 'subtree' => '/sites/site-b', 'popup' => true], null));
+
+        self::assertSame('/review', $location);
     }
 
     #[Test]
@@ -127,8 +142,8 @@ class WorkspaceReviewControllerTest extends UnitTestCase
         $this->inject($controller, 'popupResultStore', $store);
         $this->inject($controller, 'uriBuilder', $uriBuilder);
 
-        $this->redirectLocation(fn() => $controller->redirectToReviewForTest($this->createWorkspace('review'), ['documents' => [], 'popup' => true], ['resultId' => 'r1']));
-        $this->redirectLocation(fn() => $controller->redirectToReviewForTest($this->createWorkspace('review'), ['documents' => [], 'popup' => true], null));
+        $this->redirectLocation(fn() => $controller->redirectToReviewForTest($this->createWorkspace('review'), ['documents' => [], 'subtree' => null, 'popup' => true], ['resultId' => 'r1']));
+        $this->redirectLocation(fn() => $controller->redirectToReviewForTest($this->createWorkspace('review'), ['documents' => [], 'subtree' => null, 'popup' => true], null));
 
         self::assertSame([['resultId' => 'r1']], $store->takeAll());
         self::assertSame([], $store->takeAll());

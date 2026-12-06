@@ -133,6 +133,7 @@ type MediaRef {
 
 type NodeRef {
   identifier: ID!
+  nodePath: String!
   label: String!
   # normalised Font Awesome classes
   icon: String!

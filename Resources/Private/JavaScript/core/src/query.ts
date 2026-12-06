@@ -77,6 +77,7 @@ export const WORKSPACE_QUERY = `
 
     fragment NodeRefFields on NodeRef {
         identifier
+        nodePath
         label
         icon
         dimensionLabel

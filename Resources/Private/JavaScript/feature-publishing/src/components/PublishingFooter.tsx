@@ -8,6 +8,8 @@ import {
     NODES_FIELD_NAME,
     POST_HELPER_FORM_ID,
     PUBLISH_FORM_ID,
+    SUBTREE_ARGUMENT,
+    ShowAllLink,
     closePopup,
     countChangedNodes,
     useIntl,
@@ -31,7 +33,7 @@ type Confirmation = 'none' | 'selected' | 'workspace' | 'shown';
  */
 export function PublishingFooter() {
     const translate = useIntl();
-    const { workspace, uris, pages, allPages, isFiltered, isPopup } = useReviewData();
+    const { workspace, uris, pages, allPages, isFiltered, isPopup, subtree } = useReviewData();
     const reviewActions = useReviewActions();
     const { singleAction } = useReviewState();
     const { selection, toggleAll } = useSelection();
@@ -90,7 +92,7 @@ export function PublishingFooter() {
                 {hasOtherChanges && (
                     <span className={styles.others}>
                         {translate('filter.otherChanges', 'There are more changes on other pages,')}{' '}
-                        <a href={uris.showAll}>{translate('filter.showAll', 'show all')}</a>
+                        <ShowAllLink>{translate('filter.showAll', 'show all')}</ShowAllLink>
                     </span>
                 )}
                 {/* The buttons act on the selection, or on everything without one.
@@ -191,6 +193,13 @@ export function PublishingFooter() {
                         value={nodeAddress}
                     />
                 ))}
+
+            {/* The server-built form actions carry the subtree the review was
+                opened with. The posted value overrides it, so the redirect after
+                the action returns to the subtree shown now. */}
+            {[PUBLISH_FORM_ID, DISCARD_FORM_ID, POST_HELPER_FORM_ID].map((formId) => (
+                <input key={formId} type="hidden" form={formId} name={SUBTREE_ARGUMENT} value={subtree ?? ''} />
+            ))}
 
             {/* A separate form keeps publishing dependencies and checked boxes
                 out of the discard payload, including in the visual view. */}

@@ -24,6 +24,7 @@ export interface MediaRef {
 
 export interface NodeRef {
     identifier: string;
+    nodePath: string;
     label: string;
     icon: string;
     dimensionLabel: string | null;
