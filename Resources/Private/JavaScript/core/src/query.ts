@@ -47,6 +47,14 @@ export const WORKSPACE_QUERY = `
                                 isRemoved
                                 lastModified
                                 publishable
+                                ancestors {
+                                    node {
+                                        ...NodeRefFields
+                                    }
+                                    isCollection
+                                    sameLabelPosition
+                                    sameLabelCount
+                                }
                                 properties {
                                     kind
                                     property

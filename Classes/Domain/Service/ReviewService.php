@@ -201,7 +201,7 @@ class ReviewService
                 // The core disables the single-node publish button inside a new
                 // page, because publishing the element alone would orphan it.
                 !$isNew
-            );
+            ) + ['ancestors' => $this->buildAncestors($change['node'])];
         }
 
         return [
@@ -233,6 +233,66 @@ class ReviewService
             'dimensionLabel' => $this->nodeAccessService->dimensionLabel($node),
             'isHidden' => $this->nodeAccessService->isHidden($node),
         ];
+    }
+
+    /**
+     * The content between the page and a changed element, top-down, so that a
+     * nested card can say where it sits. Changes to plain content collections
+     * are not listed, so the path is read from the node's parents and not from
+     * other cards. A content collection is named only where its parent has
+     * more than one, and never directly below the page: an element there is
+     * top-level. A label shared with siblings carries its position among them.
+     *
+     * @return array<int, array<string, mixed>> NodeAncestor entries as the SDL describes them
+     */
+    protected function buildAncestors(Node $node): array
+    {
+        $ancestors = [];
+        $lineage = $this->nodeAccessService->ancestors($node);
+        foreach ($lineage as $index => $current) {
+            // Above the content of a page lie documents, or for the site
+            // node itself the sites root.
+            $isContent = $this->nodeAccessService->isOfType($current, 'Neos.Neos:Content')
+                || $this->nodeAccessService->isOfType($current, 'Neos.Neos:ContentCollection');
+            $parent = $lineage[$index + 1] ?? null;
+            if ($parent === null || !$isContent) {
+                break;
+            }
+            $siblings = $this->nodeAccessService->children($parent);
+            $isCollection = $this->isPlainContentCollection($current);
+            if ($isCollection) {
+                $collections = array_filter($siblings, [$this, 'isPlainContentCollection']);
+                if ($this->nodeAccessService->isDocument($parent) || count($collections) < 2) {
+                    continue;
+                }
+            }
+
+            $nodeRef = $this->buildNodeRef($current);
+            $sameLabelIds = [];
+            foreach ($siblings as $sibling) {
+                if ($this->nodeAccessService->label($sibling) === $nodeRef['label']) {
+                    $sameLabelIds[] = $sibling->aggregateId->value;
+                }
+            }
+            $position = array_search($current->aggregateId->value, $sameLabelIds, true);
+            $ancestors[] = [
+                'node' => $nodeRef,
+                'isCollection' => $isCollection,
+                'sameLabelPosition' => count($sameLabelIds) > 1 && $position !== false ? $position + 1 : null,
+                'sameLabelCount' => count($sameLabelIds),
+            ];
+        }
+        return array_reverse($ancestors);
+    }
+
+    /**
+     * A content collection that is no content element of its own, such as the
+     * "main" collection of a page or the items of a section.
+     */
+    protected function isPlainContentCollection(Node $node): bool
+    {
+        return $this->nodeAccessService->isOfType($node, 'Neos.Neos:ContentCollection')
+            && !$this->nodeAccessService->isOfType($node, 'Neos.Neos:Content');
     }
 
     /**
@@ -326,9 +386,7 @@ class ReviewService
     {
         $siteChanges = [];
         foreach ($this->findChangedNodesWithChanges($contentRepository, $workspace) as [$node, $change]) {
-            $isCollectionOnly = $this->nodeAccessService->isOfType($node, 'Neos.Neos:ContentCollection')
-                && !$this->nodeAccessService->isOfType($node, 'Neos.Neos:Content');
-            if ($isCollectionOnly) {
+            if ($this->isPlainContentCollection($node)) {
                 continue;
             }
 

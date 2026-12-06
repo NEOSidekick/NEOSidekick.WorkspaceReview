@@ -13,6 +13,7 @@ import type { NodeChange } from '@neosidekick/workspace-review-core';
 import { CardActions, NodeCheckbox } from '@neosidekick/workspace-review-publishing';
 
 import styles from './ChangeCard.module.css';
+import { AncestorPath } from './AncestorPath';
 import { PropertyChangeView } from './PropertyChangeView';
 import { StatusBadges } from './StatusBadges';
 import { absoluteDate, backendLocale, relativeDate } from '../relativeDate';
@@ -60,6 +61,7 @@ export function ChangeCard({ change, changeIndex, pageIndex }: ChangeCardProps) 
         >
             <NodeCheckbox change={change} />
             <div className={styles.body}>
+                <AncestorPath ancestors={change.ancestors} />
                 <div className={styles.header}>
                     <span className={styles.label}>{change.label}</span>
                     <span className={styles.type}>{change.typeLabel}</span>

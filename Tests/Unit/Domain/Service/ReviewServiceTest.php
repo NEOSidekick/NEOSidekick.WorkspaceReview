@@ -16,6 +16,7 @@ use Neos\Flow\Tests\UnitTestCase;
 use Neos\Neos\PendingChangesProjection\Change;
 use NEOSidekick\WorkspaceReview\Domain\Service\NodeAccessService;
 use NEOSidekick\WorkspaceReview\Domain\Service\NodeChangeService;
+use NEOSidekick\WorkspaceReview\Domain\Service\PropertyLabelService;
 use NEOSidekick\WorkspaceReview\Domain\Service\ReviewService;
 use NEOSidekick\WorkspaceReview\Tests\Unit\CreatesNodes;
 use PHPUnit\Framework\Attributes\Test;
@@ -123,6 +124,133 @@ class ReviewServiceTest extends UnitTestCase
             $flags[$dimensionHash] = $documents['herbst']['isNew'];
         }
         self::assertSame([$german->dimensionSpacePoint->hash => false, $english->dimensionSpacePoint->hash => true], $flags);
+    }
+
+    /**
+     * Two sections share the label "FAQ": the path of an entry names the one
+     * it sits in by its position among them. The single items collection of a
+     * section and the main collection of the page add nothing.
+     */
+    #[Test]
+    public function buildAncestorsNamesASectionThatSharesItsLabelByItsPosition(): void
+    {
+        $page = $this->createTreeNode('page', 'Text Hero', 'Neos.Neos:Document');
+        $main = $this->createTreeNode('main', 'Main', 'Neos.Neos:ContentCollection', $page);
+        $firstFaq = $this->createTreeNode('faq1', 'FAQ', 'Neos.Neos:Content', $main);
+        $secondFaq = $this->createTreeNode('faq2', 'FAQ', 'Neos.Neos:Content', $main);
+        $items = $this->createTreeNode('items', 'Items', 'Neos.Neos:ContentCollection', $secondFaq);
+        $entry = $this->createTreeNode('entry', 'Question', 'Neos.Neos:Content', $items);
+
+        self::assertSame(
+            [['label' => 'FAQ', 'isCollection' => false, 'sameLabelPosition' => 2, 'sameLabelCount' => 2]],
+            $this->summarize($this->createAncestorService()->buildAncestors($entry))
+        );
+    }
+
+    /**
+     * A form keeps its fields and actions in two collections, so the path names
+     * the collection an element sits in. An element directly in the page's
+     * collection is top-level and has no path.
+     */
+    #[Test]
+    public function buildAncestorsNamesACollectionOnlyWhereItsParentHasSeveral(): void
+    {
+        $page = $this->createTreeNode('page', 'Contact', 'Neos.Neos:Document');
+        $main = $this->createTreeNode('main', 'Main', 'Neos.Neos:ContentCollection', $page);
+        $form = $this->createTreeNode('form', 'Form', 'Neos.Neos:Content', $main);
+        $fields = $this->createTreeNode('fields', 'Fields', 'Neos.Neos:ContentCollection', $form);
+        $this->createTreeNode('actions', 'Actions', 'Neos.Neos:ContentCollection', $form);
+        $field = $this->createTreeNode('field', 'E-Mail', 'Neos.Neos:Content', $fields);
+
+        $service = $this->createAncestorService();
+
+        self::assertSame(
+            [
+                ['label' => 'Form', 'isCollection' => false, 'sameLabelPosition' => null, 'sameLabelCount' => 1],
+                ['label' => 'Fields', 'isCollection' => true, 'sameLabelPosition' => null, 'sameLabelCount' => 1],
+            ],
+            $this->summarize($service->buildAncestors($field))
+        );
+        self::assertSame([], $service->buildAncestors($form));
+    }
+
+    /**
+     * The site node is a changed document whose parent is the sites root,
+     * which is no content, so it has no path.
+     */
+    #[Test]
+    public function buildAncestorsGivesTheSiteNodeNoPath(): void
+    {
+        $sitesRoot = $this->createTreeNode('sites', 'Neos.Neos:Sites (sites)', 'Neos.Neos:Sites');
+        $site = $this->createTreeNode('homepage', 'Homepage', 'Neos.Neos:Document', $sitesRoot);
+
+        self::assertSame([], $this->createAncestorService()->buildAncestors($site));
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $ancestors
+     * @return array<int, array<string, mixed>>
+     */
+    private function summarize(array $ancestors): array
+    {
+        return array_map(static fn(array $ancestor): array => [
+            'label' => $ancestor['node']['label'],
+            'isCollection' => $ancestor['isCollection'],
+            'sameLabelPosition' => $ancestor['sameLabelPosition'],
+            'sameLabelCount' => $ancestor['sameLabelCount'],
+        ], $ancestors);
+    }
+
+    /** @var array<string, array{node: Node, label: string, type: string, parent: ?string}> */
+    private array $tree = [];
+
+    private function createTreeNode(string $identifier, string $label, string $type, ?Node $parent = null): Node
+    {
+        $node = self::createTestNode($identifier, nodeTypeName: $type);
+        $this->tree[$identifier] = ['node' => $node, 'label' => $label, 'type' => $type, 'parent' => $parent?->aggregateId->value];
+        return $node;
+    }
+
+    private function createAncestorService(): ReviewService
+    {
+        $entry = fn(Node $node): array => $this->tree[$node->aggregateId->value];
+        $nodeAccessService = $this->createMock(NodeAccessService::class);
+        $nodeAccessService->method('isOfType')->willReturnCallback(
+            static fn(Node $node, string $type): bool => $node->nodeTypeName->value === $type
+        );
+        $nodeAccessService->method('isDocument')->willReturnCallback(
+            static fn(Node $node): bool => $node->nodeTypeName->value === 'Neos.Neos:Document'
+        );
+        $nodeAccessService->method('label')->willReturnCallback(fn(Node $node): string => $entry($node)['label']);
+        $nodeAccessService->method('children')->willReturnCallback(fn(Node $parent): array => array_values(array_map(
+            static fn(array $child): Node => $child['node'],
+            array_filter($this->tree, static fn(array $child): bool => $child['parent'] === $parent->aggregateId->value)
+        )));
+        $nodeAccessService->method('ancestors')->willReturnCallback(function (Node $node) use ($entry): array {
+            $ancestors = [];
+            for ($parentId = $entry($node)['parent']; $parentId !== null; $parentId = $this->tree[$parentId]['parent']) {
+                $ancestors[] = $this->tree[$parentId]['node'];
+            }
+            return $ancestors;
+        });
+
+        $service = new class extends ReviewService {
+            public function __construct()
+            {
+            }
+
+            public function buildAncestors(Node $node): array
+            {
+                return parent::buildAncestors($node);
+            }
+
+            protected function buildNodeRef(Node $node): array
+            {
+                return ['identifier' => $node->aggregateId->value, 'label' => $this->nodeAccessService->label($node)];
+            }
+        };
+        $this->inject($service, 'nodeAccessService', $nodeAccessService);
+        return $service;
     }
 
     /**
