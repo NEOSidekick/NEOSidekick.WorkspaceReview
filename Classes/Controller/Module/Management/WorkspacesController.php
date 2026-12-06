@@ -12,12 +12,14 @@ use Neos\ContentRepository\Domain\Model\NodeInterface;
 use Neos\ContentRepository\Domain\Model\Workspace;
 use Neos\ContentRepository\TypeConverter\NodeConverter;
 use Neos\Flow\Annotations as Flow;
+use Neos\Flow\Mvc\Exception\StopActionException;
 use Neos\Flow\Mvc\Routing\UriBuilder;
 use Neos\Flow\Mvc\View\ViewInterface;
 use Neos\Flow\Security\Exception\AccessDeniedException;
 use Neos\FluidAdaptor\View\AbstractTemplateView;
 use Neos\Neos\Controller\Module\Management\WorkspacesController as NeosWorkspacesController;
 use NEOSidekick\WorkspaceReview\Domain\Service\PopupResultStore;
+use NEOSidekick\WorkspaceReview\Domain\Service\SiteDomainService;
 
 /**
  * The review view of the Management > Workspaces module.
@@ -54,6 +56,12 @@ class WorkspacesController extends NeosWorkspacesController
      * @var PopupResultStore
      */
     protected $popupResultStore;
+
+    /**
+     * @Flow\Inject
+     * @var SiteDomainService
+     */
+    protected $siteDomainService;
 
     /**
      * Set by the publishing actions: the review their redirect returns to.
@@ -322,7 +330,19 @@ class WorkspacesController extends NeosWorkspacesController
     public function rebaseAndRedirectAction(NodeInterface $targetNode, Workspace $targetWorkspace)
     {
         $this->requireReviewAccess($targetWorkspace);
-        parent::rebaseAndRedirectAction($targetNode, $targetWorkspace);
+        try {
+            parent::rebaseAndRedirectAction($targetNode, $targetWorkspace);
+        } catch (StopActionException $exception) {
+            // The core action ends in a redirect: back to this module when the
+            // personal workspace still holds changes, otherwise into the editor.
+            // Only the way into the editor moves to the page's Neos site.
+            $redirectUri = $this->response->getRedirectUri();
+            $requestUri = $this->request->getMainRequest()->getHttpRequest()->getUri();
+            if ($redirectUri !== null && $redirectUri->getPath() !== $requestUri->getPath()) {
+                $this->response->setRedirectUri($this->siteDomainService->onDomainOfNodeSite($redirectUri, $targetNode, $requestUri));
+            }
+            throw $exception;
+        }
     }
 
     /**

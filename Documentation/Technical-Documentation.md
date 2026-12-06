@@ -32,6 +32,12 @@ Visual comparison currently supports Fusion-rendered websites. Next.js/Zebra fro
 
 The switch above the review stream, or **D**, toggles between the change list and the visual compare, which renders the reviewed workspace in the site's own layout and adds status labels and outlines to changed elements: green for created, orange for changed, blue for moved, hatched grey for hidden and a red overlay for a deleted element restored from the published rendering. Text edits appear in place when the new wording can be matched to a text element on the page. Changes with no visible matching element are listed below the frame with links to their cards.
 
+### Pages of other Neos sites
+
+In a website with several Neos sites, Neos 8 takes the Neos site of the preview and of the Neos editor from the domain the backend is open on. The visual compare renders every page with its own Neos site on the backend's domain. The **Open** and **Edit** buttons of a page of another Neos site lead to that site's primary domain, where the page opens in its own Neos site.
+
+The backend session belongs to one domain. Without a session on the other domain, Neos first shows its login page there; after the login it continues to the page. The editor logs in once per domain and browser session.
+
 ### Keyboard review
 
 | Keys | Action |
