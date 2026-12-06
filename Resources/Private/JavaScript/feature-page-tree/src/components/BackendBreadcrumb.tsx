@@ -18,7 +18,13 @@ export function BackendBreadcrumb() {
         const parent = breadcrumb.parentNode;
         const nextSibling = breadcrumb.nextSibling;
         slot.appendChild(breadcrumb);
+        const moduleItem = document.getElementById('workspace-review-breadcrumb');
+        const addedItems = moduleItem instanceof HTMLTemplateElement
+            ? Array.from(moduleItem.content.cloneNode(true).childNodes)
+            : [];
+        breadcrumb.append(...addedItems);
         return () => {
+            addedItems.forEach((item) => item.parentNode?.removeChild(item));
             parent.insertBefore(breadcrumb, nextSibling);
         };
     }, []);
