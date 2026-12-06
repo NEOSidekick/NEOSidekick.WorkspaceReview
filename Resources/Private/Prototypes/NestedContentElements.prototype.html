@@ -4,7 +4,8 @@
     https://github.com/NEOSidekick/NEOSidekick.WorkspaceReview/issues/12
     Question: how should the change list show the relationship of nested content elements (Q2),
     and where else should it show (Q3)?
-    Four variants of the change cards of one page, switchable with ?variant=A..D and the bottom bar
+    Four variants of the change cards of one page, switchable with ?variant=A..D and the bottom bar;
+    ?variant=Current shows the cards as the review renders them today, without any relationship
     (or the arrow keys); ?where=list|compare toggles whether the visual compare names the path too.
     The data is the page "Text Hero" of the multi-site reproduction (#7), workspace user-reviewer.
     Cards marked "constructed" are not in the reproduction: they probe deeper nesting, named
@@ -160,6 +161,7 @@ const CHANGES = [
 const CARD_FOR_CONTAINER = { teamList: 'teamList' };
 
 const VARIANTS = {
+    Current: 'How it looks today',
     A: 'Path on the card',
     B: 'Indent by depth',
     C: 'Grouped under the container',
@@ -210,6 +212,7 @@ function ancestorsBelowNearestCard(change) {
 }
 
 const renderers = {
+    Current: () => CHANGES.map((c) => card(c)).join(''),
     A: () => CHANGES.map((c) => card(c, { path: pathHtml(c.ancestors) })).join(''),
     B: () => CHANGES.map((c) => {
         const depth = c.ancestors.length;
