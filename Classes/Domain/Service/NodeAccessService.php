@@ -59,7 +59,7 @@ class NodeAccessService
 
     public function subgraphOf(Node $node): ContentSubgraphInterface
     {
-        return $this->subgraphIn($node, $node->workspaceName);
+        return $this->contentRepositoryRegistry->subgraphForNode($node);
     }
 
     /**
