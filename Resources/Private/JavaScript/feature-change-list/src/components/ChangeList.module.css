@@ -8,8 +8,9 @@
 
 .toolbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--theme-spacing-Full);
+    gap: var(--theme-spacing-Quarter) var(--theme-spacing-Full);
     margin-bottom: var(--theme-spacing-Half);
     padding: var(--theme-spacing-Quarter) var(--theme-spacing-Full) var(--theme-spacing-Quarter)
         var(--theme-spacing-Half);
