@@ -32,3 +32,17 @@
         gap: var(--theme-spacing-Full);
     }
 }
+
+/* On a phone the review needs the width the backend layout keeps free beside
+   it for the menu button, and a footer stuck to the bottom would cover a
+   third of the screen. The stylesheet is loaded on the review page only. */
+@media (max-width: 600px) {
+    :global(.neos.neos-module > .neos-module-wrap.neos-module-wrap) {
+        padding-right: 16px;
+        padding-left: 16px;
+    }
+
+    .footer {
+        position: static;
+    }
+}

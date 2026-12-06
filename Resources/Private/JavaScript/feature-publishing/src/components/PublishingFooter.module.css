@@ -75,3 +75,21 @@ button.back {
     background: none;
     cursor: pointer;
 }
+
+/* On a phone the batch buttons take the full width and wrap their labels,
+   which the component library gives a fixed height of one line. */
+@media (max-width: 600px) {
+    .group {
+        flex: 1 1 100%;
+    }
+
+    .footer.footer .group button {
+        flex: 1 1 auto;
+        height: auto;
+        min-height: 40px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        line-height: 20px;
+        white-space: normal;
+    }
+}
