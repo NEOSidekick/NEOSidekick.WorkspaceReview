@@ -54,7 +54,7 @@ export function ChangeCard({ change, changeIndex, pageIndex }: ChangeCardProps) 
                 styles.card,
                 isHighlighted && styles.highlight,
                 change.isRemoved ? styles.deleted : change.isNew && styles.created,
-                selection.has(change.contextPath) && styles.selected,
+                selection.has(change.nodeAddress) && styles.selected,
                 change.isHidden && styles.hiddenElement
             )}
         >

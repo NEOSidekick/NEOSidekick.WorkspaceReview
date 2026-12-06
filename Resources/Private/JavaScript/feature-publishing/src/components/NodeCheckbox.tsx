@@ -15,11 +15,11 @@ export function NodeCheckbox({ change }: { change: NodeChange }) {
     const { selection, disabled, toggleOneChange } = useSelection();
     return (
         <Checkbox
-            checked={selection.has(change.contextPath)}
+            checked={selection.has(change.nodeAddress)}
             disabled={disabled}
             form={PUBLISH_FORM_ID}
             name={NODES_FIELD_NAME}
-            value={change.contextPath}
+            value={change.nodeAddress}
             label={translate('selection.change', 'Select this change')}
             onChange={(checked) => toggleOneChange(change, checked)}
         />

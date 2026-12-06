@@ -31,7 +31,7 @@ export function CardActions({ change }: { change: NodeChange }) {
                 hoverStyle="error"
                 disabled={isPending}
                 title={translate('actions.discardChange', 'Discard this change')}
-                onClick={() => actions.runSingleAction(change.contextPath, 'discard')}
+                onClick={() => actions.runSingleAction(change.nodeAddress, 'discard')}
             >
                 <Icon icon="trash-alt" />
                 {translate('actions.discard', 'Discard')}
@@ -49,7 +49,7 @@ export function CardActions({ change }: { change: NodeChange }) {
                                   'A single element of a new page cannot be published on its own.',
                               )
                     }
-                    onClick={() => actions.runSingleAction(change.contextPath, 'publish')}
+                    onClick={() => actions.runSingleAction(change.nodeAddress, 'publish')}
                 >
                     <Icon icon="check" />
                     {translate('actions.publish', 'Publish')}

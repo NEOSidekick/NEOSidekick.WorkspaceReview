@@ -51,7 +51,6 @@ function bootstrap(): void {
     const notificationApi = window.NeosCMS?.Notification;
     const workspaceName = root.dataset.workspace || '';
     const uris: ModuleUris = {
-        rebase: root.dataset.uriRebase || '',
         publishWorkspace: root.dataset.uriPublishWorkspace || '',
         discardWorkspace: root.dataset.uriDiscardWorkspace || '',
         showAll: root.dataset.uriShow || '',

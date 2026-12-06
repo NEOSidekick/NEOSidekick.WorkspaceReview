@@ -1,20 +1,16 @@
-// The module itself, not the package index: the index also loads the
-// components with their stylesheets, which the specs of these pure helpers
-// cannot run.
-import { dimensionsOf } from '@neosidekick/workspace-review-core/src/domain/pages';
 import type { ChangedPage, NodeChange } from '@neosidekick/workspace-review-core';
 
 export type Selection = ReadonlySet<string>;
 
 export type SelectablePage = Pick<ChangedPage, 'nodePath' | 'isNew' | 'isMoved'> & {
-    changes: Pick<NodeChange, 'contextPath'>[];
+    changes: Pick<NodeChange, 'nodeAddress' | 'dimensions'>[];
 };
 
 function withChanges(selection: Selection, page: SelectablePage, checked: boolean): Set<string> {
     const next = new Set(selection);
     page.changes.forEach((change) => {
-        if (checked) next.add(change.contextPath);
-        else next.delete(change.contextPath);
+        if (checked) next.add(change.nodeAddress);
+        else next.delete(change.nodeAddress);
     });
     return next;
 }
@@ -38,7 +34,7 @@ export function propagateUpwards(
         if (!page.isNew && !page.isMoved) return;
         // Whole path segments only: "/news" is no ancestor of "/newsletter".
         if (nodePath !== page.nodePath && nodePath.indexOf(`${page.nodePath}/`) !== 0) return;
-        if (!page.changes.length || dimensionsOf(page.changes[0].contextPath) !== dimensions) return;
+        if (!page.changes.length || page.changes[0].dimensions !== dimensions) return;
         next = withChanges(next, page, checked);
     });
     return next;
@@ -47,15 +43,15 @@ export function propagateUpwards(
 /** Checking or unchecking a single change card. */
 export function toggleChange(
     pages: SelectablePage[],
-    change: Pick<NodeChange, 'contextPath' | 'nodePath' | 'isNew' | 'isMoved'>,
+    change: Pick<NodeChange, 'nodeAddress' | 'dimensions' | 'nodePath' | 'isNew' | 'isMoved'>,
     checked: boolean,
     selection: Selection,
 ): Set<string> {
     const next = new Set(selection);
-    if (checked) next.add(change.contextPath);
-    else next.delete(change.contextPath);
+    if (checked) next.add(change.nodeAddress);
+    else next.delete(change.nodeAddress);
     if (!change.isNew && !change.isMoved) return next;
-    return propagateUpwards(pages, change.nodePath, dimensionsOf(change.contextPath), checked, next);
+    return propagateUpwards(pages, change.nodePath, change.dimensions, checked, next);
 }
 
 /** The page checkbox checks every change of its page, then propagates upwards. */
@@ -67,7 +63,7 @@ export function togglePage(
 ): Set<string> {
     const next = withChanges(selection, page, checked);
     if ((!page.isNew && !page.isMoved) || !page.changes.length) return next;
-    return propagateUpwards(pages, page.nodePath, dimensionsOf(page.changes[0].contextPath), checked, next);
+    return propagateUpwards(pages, page.nodePath, page.changes[0].dimensions, checked, next);
 }
 
 /**
@@ -84,8 +80,8 @@ export function selectAll(allPages: SelectablePage[], shownPages: SelectablePage
 export function discardScope(shownPages: SelectablePage[], selection: Selection): Set<string> {
     const scope = new Set<string>();
     shownPages.forEach((page) =>
-        page.changes.forEach(({ contextPath }) => {
-            if (selection.size === 0 || selection.has(contextPath)) scope.add(contextPath);
+        page.changes.forEach(({ nodeAddress }) => {
+            if (selection.size === 0 || selection.has(nodeAddress)) scope.add(nodeAddress);
         }),
     );
     return scope;
@@ -95,7 +91,7 @@ export type SelectionState = 'none' | 'some' | 'all';
 
 export function pageSelectionState(page: SelectablePage, selection: Selection): SelectionState {
     if (!page.changes.length) return 'none';
-    const selected = page.changes.filter((change) => selection.has(change.contextPath)).length;
+    const selected = page.changes.filter((change) => selection.has(change.nodeAddress)).length;
     if (selected === 0) return 'none';
     return selected === page.changes.length ? 'all' : 'some';
 }
@@ -108,7 +104,7 @@ export function allSelectionState(pages: SelectablePage[], selection: Selection)
     pages.forEach((page) =>
         page.changes.forEach((change) => {
             total++;
-            if (selection.has(change.contextPath)) selected++;
+            if (selection.has(change.nodeAddress)) selected++;
         }),
     );
     if (!total || !selected) return 'none';
