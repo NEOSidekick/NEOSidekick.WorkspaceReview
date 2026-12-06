@@ -36,11 +36,15 @@ class ReviewServiceTest extends UnitTestCase
 
     private Node $site;
 
+    /** @var \WeakMap<Node, Node> the Neos site of a node other than the default one */
+    private \WeakMap $sites;
+
     protected function setUp(): void
     {
         $this->paths = new \WeakMap();
         $this->documents = new \WeakMap();
         $this->flags = new \WeakMap();
+        $this->sites = new \WeakMap();
         $this->site = self::createTestNode('site', nodeTypeName: 'Vendor.Site:Site', name: 'example');
         $this->paths[$this->site] = '/sites/example';
     }
@@ -68,6 +72,32 @@ class ReviewServiceTest extends UnitTestCase
         self::assertSame($headline, $documents['herbst']['changes']['/main/headline']['node']);
         self::assertTrue($documents['herbst']['changes']['/main/headline']['recordedMove']);
         self::assertFalse($documents['herbst']['changes']['']['recordedMove']);
+    }
+
+    /**
+     * In a website with several Neos sites, every change is filed under the
+     * Neos site its page belongs to, with the page path relative to that site.
+     */
+    #[Test]
+    public function computeSiteChangesGroupsChangesInTwoNeosSitesUnderTheirOwnNeosSite(): void
+    {
+        $siteB = self::createTestNode('site-b', nodeTypeName: 'Vendor.Site:Site', name: 'site-b');
+        $this->paths[$siteB] = '/sites/site-b';
+        $pageA = $this->createNode('about', '/sites/example/about');
+        $textA = $this->createNode('text-a', '/sites/example/about/main/text', $pageA);
+        $pageB = $this->createNode('contact', '/sites/site-b/contact');
+        $textB = $this->createNode('text-b', '/sites/site-b/contact/main/text', $pageB);
+        $this->sites[$pageB] = $siteB;
+
+        $siteChanges = $this->createService([[$textB, false], [$textA, false], [$pageB, false]])
+            ->computeSiteChanges($this->createContentRepository(), $this->createWorkspace(), WorkspaceName::forLive());
+
+        self::assertSame(['example', 'site-b'], array_keys($siteChanges));
+        $dimensionHash = $pageA->dimensionSpacePoint->hash;
+        self::assertSame(['about'], array_keys($siteChanges['example']['documents'][$dimensionHash]));
+        self::assertSame(['/main/text'], array_keys($siteChanges['example']['documents'][$dimensionHash]['about']['changes']));
+        self::assertSame(['contact'], array_keys($siteChanges['site-b']['documents'][$dimensionHash]));
+        self::assertSame(['/main/text', ''], array_keys($siteChanges['site-b']['documents'][$dimensionHash]['contact']['changes']));
     }
 
     /**
@@ -264,7 +294,9 @@ class ReviewServiceTest extends UnitTestCase
                 || ($nodeTypeName === 'Neos.Neos:Site' && $node->nodeTypeName->value === 'Vendor.Site:Site')
         );
         $nodeAccessService->method('closestDocument')->willReturnCallback(fn(Node $node): ?Node => $this->documents[$node] ?? $node);
-        $nodeAccessService->method('ancestors')->willReturnCallback(fn(Node $node): array => $node === $this->site ? [] : [$this->site]);
+        $nodeAccessService->method('ancestors')->willReturnCallback(
+            fn(Node $node): array => $node->nodeTypeName->value === 'Vendor.Site:Site' ? [] : [$this->sites[$node] ?? $this->site]
+        );
         $nodeAccessService->method('nodePath')->willReturnCallback(fn(Node $node): string => $this->paths[$node]);
 
         $nodeChangeService = $this->createMock(NodeChangeService::class);

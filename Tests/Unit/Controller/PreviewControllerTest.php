@@ -11,12 +11,14 @@ use Neos\ContentRepository\Core\Feature\Security\Dto\Privilege;
 use Neos\ContentRepository\Core\Projection\ContentGraph\ContentGraphInterface;
 use Neos\ContentRepository\Core\Projection\ContentGraph\ContentGraphReadModelInterface;
 use Neos\ContentRepository\Core\Projection\ContentGraph\ContentSubgraphInterface;
+use Neos\ContentRepository\Core\Projection\ContentGraph\Filter\FindClosestNodeFilter;
 use Neos\ContentRepository\Core\Projection\ContentGraph\Node;
 use Neos\ContentRepository\Core\SharedModel\Node\NodeAddress;
 use Neos\ContentRepositoryRegistry\ContentRepositoryRegistry;
 use Neos\Flow\Mvc\ActionResponse;
 use Neos\Flow\Security\Exception\AccessDeniedException;
 use Neos\Flow\Tests\UnitTestCase;
+use Neos\Neos\Domain\Service\NodeTypeNameFactory;
 use Neos\Neos\View\FusionView;
 use NEOSidekick\WorkspaceReview\Controller\PreviewController;
 use NEOSidekick\WorkspaceReview\Domain\Service\WorkspaceAccessService;
@@ -65,11 +67,45 @@ class PreviewControllerTest extends UnitTestCase
         self::assertSame('no-store', $response->getHttpHeader('Cache-Control'));
     }
 
+    /**
+     * Neos 9 resolves the Neos site of the preview from the page itself, not
+     * from the request's domain, so a page of another Neos site renders with
+     * its own site on the backend's domain.
+     */
+    #[Test]
+    public function previewRendersAPageWithTheNeosSiteItBelongsTo(): void
+    {
+        $page = self::createTestNode('contact', workspaceName: 'live');
+        $siteB = self::createTestNode('site-b', nodeTypeName: 'Vendor.Site:Site', workspaceName: 'live', name: 'site-b');
+        $subgraph = $this->createMock(ContentSubgraphInterface::class);
+        $subgraph->method('findNodeById')->willReturn($page);
+        $subgraph->expects(self::once())->method('findClosestNode')
+            ->with(
+                $page->aggregateId,
+                self::callback(static fn(FindClosestNodeFilter $filter): bool => $filter->nodeTypes?->toFilterString() === NodeTypeNameFactory::NAME_SITE)
+            )
+            ->willReturn($siteB);
+        $view = $this->createMock(FusionView::class);
+        $view->expects(self::once())->method('assignMultiple')->with(['value' => $page, 'site' => $siteB]);
+        $controller = new PreviewController();
+        $this->inject($controller, 'workspaceAccessService', $this->createMock(WorkspaceAccessService::class));
+        $this->inject($controller, 'contentRepositoryRegistry', $this->createRegistryWith($subgraph));
+        $this->inject($controller, 'view', $view);
+        $this->inject($controller, 'response', new ActionResponse());
+
+        $controller->showAction(NodeAddress::fromNode($page)->toJson());
+    }
+
     private function createRegistryFinding(Node $page, Node $site): ContentRepositoryRegistry
     {
         $subgraph = $this->createMock(ContentSubgraphInterface::class);
         $subgraph->method('findNodeById')->willReturn($page);
         $subgraph->method('findClosestNode')->willReturn($site);
+        return $this->createRegistryWith($subgraph);
+    }
+
+    private function createRegistryWith(ContentSubgraphInterface $subgraph): ContentRepositoryRegistry
+    {
         $contentGraph = $this->createMock(ContentGraphInterface::class);
         $contentGraph->method('getSubgraph')->willReturn($subgraph);
         $readModel = $this->createMock(ContentGraphReadModelInterface::class);
