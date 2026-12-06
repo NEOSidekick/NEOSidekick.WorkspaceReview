@@ -162,7 +162,7 @@
                 <source>Discard this change</source>
             </trans-unit>
             <trans-unit id="actions.cantPublishInNewPage" xml:space="preserve">
-                <source>A single element of a new page cannot be published on its own.</source>
+                <source>A content element of a new page cannot be published on its own.</source>
             </trans-unit>
             <trans-unit id="actions.openPage" xml:space="preserve">
                 <source>Open the page in this workspace</source>
@@ -173,17 +173,11 @@
             <trans-unit id="actions.goToWorkspaces" xml:space="preserve">
                 <source>Go to workspaces</source>
             </trans-unit>
-            <trans-unit id="actions.confirmDiscardAll" xml:space="preserve">
-                <source>Really discard every change in “{0}”?</source>
-            </trans-unit>
             <trans-unit id="actions.close" xml:space="preserve">
                 <source>Close</source>
             </trans-unit>
             <trans-unit id="actions.cancel" xml:space="preserve">
                 <source>Cancel</source>
-            </trans-unit>
-            <trans-unit id="actions.confirmDiscardSelected" xml:space="preserve">
-                <source>Really discard the selected changes in “{0}”?</source>
             </trans-unit>
             <trans-unit id="value.yes" xml:space="preserve">
                 <source>Yes</source>
@@ -369,9 +363,6 @@
             <trans-unit id="filter.noChanges" xml:space="preserve">
                 <source>This page has no unpublished changes.</source>
             </trans-unit>
-            <trans-unit id="actions.confirmDiscardShown" xml:space="preserve">
-                <source>Really discard all {0} shown changes in “{1}”?</source>
-            </trans-unit>
             <trans-unit id="actions.discardOne" xml:space="preserve">
                 <source>Discard the change</source>
             </trans-unit>
@@ -397,13 +388,10 @@
                 <source>What will be published or discarded?</source>
             </trans-unit>
             <trans-unit id="actions.scopeContent" xml:space="preserve">
-                <source>Neos publishes or discards an entire element, including all its changed properties. For pages and containers, this also includes their nested content, even when those child changes are not selected. Child pages are not included by this rule.</source>
+                <source>Neos publishes or discards exactly the selected changes: a page or content element without its nested content and without its child pages. Discarding removes newly created pages and content elements.</source>
             </trans-unit>
             <trans-unit id="actions.scopeSelection" xml:space="preserve">
-                <source>To act on individual content changes, select those elements instead of their page or container. Publishing can also require new or moved parent pages; their changes are added to the selection. Discarding does not add those parent pages.</source>
-            </trans-unit>
-            <trans-unit id="actions.scopeDiscard" xml:space="preserve">
-                <source>Publishing transfers the affected changes to the base workspace. Discarding removes them from this workspace and restores the base version; newly created elements are removed.</source>
+                <source>To act on a whole page, select the page instead of single changes. Publishing also adds new or moved parent pages to the selection; discarding does not.</source>
             </trans-unit>
             <trans-unit id="review.headingOnSite" xml:space="preserve">
                 <source>Review changes on Neos site {0}</source>

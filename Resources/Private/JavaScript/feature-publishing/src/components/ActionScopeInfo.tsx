@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Button, Icon } from '@neos-project/react-ui-components';
 import { Dialog, useIntl } from '@neosidekick/workspace-review-core';
 
-/** Explains the recursive scope inherited from Neos without changing its actions. */
+/** Explains what Neos 9 publishes or discards: the selected nodes only, never their nested content. */
 export function ActionScopeInfo() {
     const translate = useIntl();
     const [isOpen, setIsOpen] = useState(false);
@@ -29,19 +29,13 @@ export function ActionScopeInfo() {
                 <p>
                     {translate(
                         'actions.scopeContent',
-                        'Neos publishes or discards an entire element, including all its changed properties. For pages and containers, this also includes their nested content, even when those child changes are not selected. Child pages are not included by this rule.',
+                        'Neos publishes or discards exactly the selected changes: a page or content element without its nested content and without its child pages. Discarding removes newly created pages and content elements.',
                     )}
                 </p>
                 <p>
                     {translate(
                         'actions.scopeSelection',
-                        'To act on individual content changes, select those elements instead of their page or container. Publishing can also require new or moved parent pages; their changes are added to the selection. Discarding does not add those parent pages.',
-                    )}
-                </p>
-                <p>
-                    {translate(
-                        'actions.scopeDiscard',
-                        'Publishing transfers the affected changes to the base workspace. Discarding removes them from this workspace and restores the base version; newly created elements are removed.',
+                        'To act on a whole page, select the page instead of single changes. Publishing also adds new or moved parent pages to the selection; discarding does not.',
                     )}
                 </p>
             </Dialog>
