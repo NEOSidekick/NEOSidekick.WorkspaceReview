@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import {
     allSelectionState,
     discardScope,
+    nestedChangesOf,
     pageSelectionState,
     propagateUpwards,
     selectAll,
@@ -162,5 +163,49 @@ describe('selection propagation', () => {
             ['/child@user-admin;language=de'],
         );
         deepStrictEqual([...discardScope([page], new Set(['parent-a']))], []);
+    });
+});
+
+describe('nested changes', () => {
+    const page = {
+        changes: [
+            { contextPath: '/sites/example/page@user-a;language=en', nodePath: '/sites/example/page' },
+            {
+                contextPath: '/sites/example/page/main/faq@user-a;language=en',
+                nodePath: '/sites/example/page/main/faq',
+            },
+            {
+                contextPath: '/sites/example/page/main/faq/item@user-a;language=en',
+                nodePath: '/sites/example/page/main/faq/item',
+            },
+            {
+                contextPath: '/sites/example/page/main/faqs@user-a;language=en',
+                nodePath: '/sites/example/page/main/faqs',
+            },
+            {
+                contextPath: '/sites/example/page/main/faq@user-a;language=de',
+                nodePath: '/sites/example/page/main/faq',
+            },
+        ],
+    };
+
+    it('counts every change below a page in its dimensions', () => {
+        strictEqual(nestedChangesOf(page, page.changes[0]), 3);
+    });
+
+    it('counts the changes below a content element by whole path segments', () => {
+        strictEqual(nestedChangesOf(page, page.changes[1]), 1);
+    });
+
+    it('counts nothing for a content element without nested changes', () => {
+        strictEqual(nestedChangesOf(page, page.changes[2]), 0);
+    });
+
+    it('ignores the same nodes in other dimensions', () => {
+        strictEqual(nestedChangesOf(page, page.changes[4]), 0);
+    });
+
+    it('counts nothing without a page', () => {
+        strictEqual(nestedChangesOf(undefined, page.changes[0]), 0);
     });
 });

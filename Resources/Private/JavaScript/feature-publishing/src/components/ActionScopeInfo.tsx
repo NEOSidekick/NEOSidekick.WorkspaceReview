@@ -29,19 +29,13 @@ export function ActionScopeInfo() {
                 <p>
                     {translate(
                         'actions.scopeContent',
-                        'Neos publishes or discards an entire element, including all its changed properties. For pages and containers, this also includes their nested content, even when those child changes are not selected. Child pages are not included by this rule.',
+                        'Neos publishes or discards a page or content element together with its nested content, even nested changes that are not selected. Child pages are not included. Discarding removes newly created pages and content elements.',
                     )}
                 </p>
                 <p>
                     {translate(
                         'actions.scopeSelection',
-                        'To act on individual content changes, select those elements instead of their page or container. Publishing can also require new or moved parent pages; their changes are added to the selection. Discarding does not add those parent pages.',
-                    )}
-                </p>
-                <p>
-                    {translate(
-                        'actions.scopeDiscard',
-                        'Publishing transfers the affected changes to the base workspace. Discarding removes them from this workspace and restores the base version; newly created elements are removed.',
+                        'To act on individual changes, select the content changes instead of their page. Publishing also adds new or moved parent pages to the selection; discarding does not.',
                     )}
                 </p>
             </Dialog>
