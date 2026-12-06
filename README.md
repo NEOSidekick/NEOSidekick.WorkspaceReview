@@ -18,9 +18,11 @@ As AI agents like [NEOSidekick v3](https://neosidekick.com/) change content, hav
 
 ## Compatibility
 
+There is one version of the package for Neos 8 and one for Neos 9. Composer installs the one that matches your Neos version.
+
 | Version | Branch | Neos | PHP |
 | --- | --- | --- | --- |
-| 2.x | [`2.x`](https://github.com/NEOSidekick/NEOSidekick.WorkspaceReview/tree/2.x) | 9.0, 9.1 | 8.3+ |
+| 2.x, from 2.0.0 | [`2.x`](https://github.com/NEOSidekick/NEOSidekick.WorkspaceReview/tree/2.x) | 9.0, 9.1 | 8.3+ |
 | 1.x | [`1.x`](https://github.com/NEOSidekick/NEOSidekick.WorkspaceReview/tree/1.x) | 8.3, 8.4 | 8.2+ |
 
 ## Installation
