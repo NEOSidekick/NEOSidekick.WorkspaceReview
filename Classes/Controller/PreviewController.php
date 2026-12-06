@@ -9,9 +9,12 @@ namespace NEOSidekick\WorkspaceReview\Controller;
  */
 
 use Neos\ContentRepository\Domain\Model\NodeInterface;
+use Neos\ContentRepository\Domain\Service\ContextFactoryInterface;
 use Neos\Flow\Annotations as Flow;
 use Neos\Flow\Mvc\Controller\ActionController;
 use Neos\Flow\Security\Exception\AccessDeniedException;
+use Neos\Neos\Domain\Repository\SiteRepository;
+use Neos\Neos\Domain\Service\ContentContext;
 use Neos\Neos\Domain\Service\UserService;
 use Neos\Neos\View\FusionView;
 
@@ -25,6 +28,10 @@ use Neos\Neos\View\FusionView;
  * The content cache is switched off for this rendering. The marked-up output
  * must never be cached for site visitors, and a cached plain rendering must
  * not be served here instead of the marked-up one.
+ *
+ * The frame always loads on the backend's domain, so the change markers can
+ * reach into it. Neos derives the Neos site of a context from the request's
+ * domain, so the node is loaded again in a context with its own Neos site.
  */
 class PreviewController extends ActionController
 {
@@ -35,6 +42,18 @@ class PreviewController extends ActionController
      * @var UserService
      */
     protected $userService;
+
+    /**
+     * @Flow\Inject
+     * @var ContextFactoryInterface
+     */
+    protected $contextFactory;
+
+    /**
+     * @Flow\Inject
+     * @var SiteRepository
+     */
+    protected $siteRepository;
 
     /**
      * @Flow\IgnoreValidation("node")
@@ -52,8 +71,30 @@ class PreviewController extends ActionController
             throw new AccessDeniedException('The current user may not read workspace "' . $workspace->getName() . '".', 1757600000);
         }
 
+        $node = $this->getNodeInContextOfItsSite($node);
+
         $this->response->setHttpHeader('Cache-Control', 'no-store');
         $this->view->setOption('enableContentCache', false);
         $this->view->assign('value', $node);
+    }
+
+    protected function getNodeInContextOfItsSite(NodeInterface $node): NodeInterface
+    {
+        $context = $node->getContext();
+        // Node paths of Neos sites have the form /sites/<site node name>/…
+        $siteNodeName = explode('/', $node->getPath())[2] ?? '';
+        if (!$context instanceof ContentContext || $context->getCurrentSite()?->getNodeName() === $siteNodeName) {
+            return $node;
+        }
+        $site = $this->siteRepository->findOneByNodeName($siteNodeName);
+        if ($site === null) {
+            return $node;
+        }
+
+        $siteContext = $this->contextFactory->create(array_merge($context->getProperties(), [
+            'currentSite' => $site,
+            'currentDomain' => $site->getPrimaryDomain(),
+        ]));
+        return $siteContext->getNode($node->getPath()) ?? $node;
     }
 }
