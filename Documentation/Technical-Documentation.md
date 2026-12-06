@@ -47,11 +47,11 @@ Shortcuts stay off inside form controls, and modifier combinations are left to t
 
 ### Review selected pages
 
-The review accepts the optional module arguments `document`, with the context path of one document node, and `documents`, with a list of them. Another package, a bookmark or a message to a reviewer can link straight to the changes of one page or of several pages that belong together:
+The review accepts the optional module arguments `document`, with one document node, and `documents`, with a list of them. Another package, a bookmark or a message to a reviewer can link straight to the changes of one page or of several pages that belong together:
 
 ```
-/neos/management/workspaces/show?moduleArguments[workspace][__identity]=user-admin&moduleArguments[document]=/sites/site/blog/post@user-admin%3Blanguage=de
-/neos/management/workspaces/show?moduleArguments[workspace][__identity]=user-admin&moduleArguments[documents][]=/sites/site/blog/post@user-admin%3Blanguage=de&moduleArguments[documents][]=/sites/site/about
+/neos/management/workspace-review?moduleArguments[@action]=show&moduleArguments[workspace]=user-admin&moduleArguments[document]=f3b4c4e1-6d3a-4c5e-9a1b-2f8e7d6c5b4a
+/neos/management/workspace-review?moduleArguments[@action]=show&moduleArguments[workspace]=user-admin&moduleArguments[documents][]=f3b4c4e1-6d3a-4c5e-9a1b-2f8e7d6c5b4a&moduleArguments[documents][]=7a1d2e3f-4b5c-4d6e-8f9a-0b1c2d3e4f5a
 ```
 
 Both arguments can be combined; repeated values count once.
@@ -69,10 +69,10 @@ The value of each entry:
 
 | Value | Matches |
 | --- | --- |
-| `/sites/site/blog/post@user-admin%3Blanguage=de` | that page in that dimension combination |
-| `/sites/site/blog/post` | every dimension variant of the page |
+| a node aggregate id, such as `f3b4c4e1-6d3a-4c5e-9a1b-2f8e7d6c5b4a` | every dimension variant of the page |
+| a URL-encoded node address, such as `{"contentRepositoryId":"default","workspaceName":"user-admin","dimensionSpacePoint":{"language":"de"},"aggregateId":"f3b4c4e1-…"}` | that page in that dimension space point |
 
-The `;` of a context path has to be URL-encoded as `%3B`, because a query string ends an argument at a plain `;`. A context path cut off there arrives without its dimension part and is treated like the plain node path. The workspace part of the value is ignored; the review is about the workspace it was opened for. Each entry of `documents` needs its own `[]`: a plain string is split at commas, which dimension fallback values contain.
+The workspace part of a node address is ignored; the review is about the workspace it was opened for. Each entry of `documents` needs its own `[]`.
 
 After publishing or discarding selected changes, the review returns to the same pages: the arguments are kept.
 
@@ -81,7 +81,7 @@ After publishing or discarding selected changes, the review returns to the same 
 The module argument `presentation=popup` shows the review in a popup window, for example one another package opens with `window.open()`:
 
 ```
-/neos/management/workspaces/show?moduleArguments[workspace][__identity]=user-admin&moduleArguments[presentation]=popup&moduleArguments[documents][]=/sites/site/about
+/neos/management/workspace-review?moduleArguments[@action]=show&moduleArguments[workspace]=user-admin&moduleArguments[presentation]=popup&moduleArguments[documents][]=f3b4c4e1-6d3a-4c5e-9a1b-2f8e7d6c5b4a
 ```
 
 - **No backend chrome.** The top bar with the menu and the user and the breadcrumb are hidden, and the page has less padding.
@@ -96,8 +96,10 @@ window.addEventListener('message', (event) => {
     if (event.origin !== window.location.origin || event.data?.type !== 'workspace-review:result') return;
     // event.data.version === 1
     // event.data.result: { resultId, action: 'published' | 'discarded', workspace, targetWorkspace,
-    //   remainingInScope, scopeResolved, changes: [{ nodeIdentifier, contextPath, nodePath, nodeType,
+    //   remainingInScope, scopeResolved, changes: [{ nodeIdentifier, nodeAddress, nodePath, nodeType,
     //   label, removed, dimensions, documentIdentifier, documentPath, documentLabel }] }
+    // nodeAddress is the serialized Neos 9 node address, dimensions the dimension space point
+    // as an object such as { language: 'de' }.
 });
 ```
 
@@ -134,7 +136,7 @@ The review data is served read-only by this package’s `GraphQLController` at `
 query { workspace(name: "user-admin") { name canPublishToBase sites { name dimensions { hash label pages { depth hasChildren page { id changes { label properties { kind label diffHtml } } } } } } } }
 ```
 
-There are no mutations: publishing and discarding stay the core module controller's actions, reached through Flow forms with their CSRF token. The endpoint is bound to the `Neos.Neos:Backend` authentication provider, and `QueryResolver` refuses any workspace the current user may not read; such a denial is a client-safe GraphQL error that writes no exception log.
+There are no mutations: publishing and discarding stay actions of the review module controller, reached through Flow forms with their CSRF token. The endpoint is bound to the `Neos.Neos:Backend` authentication provider, and `QueryResolver` refuses any workspace the current user may not read; such a denial is a client-safe GraphQL error that writes no exception log.
 
 ## Development
 
@@ -149,14 +151,22 @@ yarn build     # or: yarn watch
 
 ## Technical implementation
 
-- `Configuration/Settings.yaml` replaces the controller of `management/workspaces` with `NEOSidekick\WorkspaceReview\Controller\Module\Management\WorkspacesController`, which extends the Neos core controller. It replaces `showAction` and checks the current user's rights on the workspace before every action that takes one.
-- `Configuration/Policy.yaml` grants the inherited core controller actions, the resolver and the preview to `Neos.Neos:AbstractEditor`. Without the first grant, the module's method-based privilege matching would return 403 after the controller replacement.
-- The grants cover all actions alike, whatever the workspace. The controller enforces the rules by which the module shows its buttons, through `UserService`: reviewing, discarding and rebasing need `currentUserCanReadWorkspace()` or `currentUserCanManageWorkspace()`, publishing additionally `currentUserCanPublishToWorkspace()` for the base workspace, and editing, updating and deleting `currentUserCanManageWorkspace()`. Posted nodes are checked by the workspace they live in.
-- `Domain\Service\ReviewService` carries a ported copy of the core's `computeSiteChanges()` grouping loop, because that method is protected and the GraphQL query is a separate request without a module controller instance.
-- `Domain\Service\NodeChangeService` is the type-aware replacement for the core's `renderContentChanges()`, `Domain\Diff\WordDiffer` the word-level diff and `Domain\Diff\RichTextDiffer` the markup-level comparison, which has no injected dependencies and no content repository knowledge.
-- `Controller/PreviewController.php` renders pages through `neos/workspace-review/preview` with the Fusion content cache disabled and `Cache-Control: no-store`.
-- `Resources/Private/Fusion/Root.fusion` adds node identifiers to `Neos.Neos:ContentComponent` and `Neos.Neos:Content` in that preview and suppresses the Neos.Ui editing scripts there. Public page rendering is unaffected.
-- The controller points the view at this package's templates and at the Neos layouts in `initializeView()`, because Flow applies only the single heaviest-matching `Views.yaml` entry rather than merging them.
+- The review is its own backend module, `management/workspace-review`, hidden from the menu and served by `NEOSidekick\WorkspaceReview\Controller\Module\Management\WorkspaceReviewController`. The Neos 9 workspace module (`Neos.Workspace.Ui`) is left as it is: its controller is internal and renders with Fusion and htmx.
+- `Configuration/Views.yaml` adds `Resources/Private/WorkspaceUiFusion` to the Fusion of that module. It points the *Review* button of the workspace list at the `open` action, which answers the htmx request with an `HX-Redirect` to the review page.
+- `Configuration/Policy.yaml` grants the module, the resolver and the preview to `Neos.Neos:AbstractEditor`. The controller checks the workspace permissions of the current user through `ContentRepositoryAuthorizationService` (`Domain\Service\WorkspaceAccessService`): reviewing and discarding need read or manage permission on the workspace, publishing write permission on its base workspace. The content repository checks its own permissions on top.
+- `Domain\Service\ReviewService` groups the pending changes of `WorkspacePublishingService::pendingWorkspaceChanges()` by site, dimension space point and document, as the core module does.
+- `Domain\Service\NodeAccessService` reads every node without visibility constraints, so the review sees hidden and soft-removed nodes alike. A node counts as removed when it carries the `removed` subtree tag.
+- `Domain\Service\NodeChangeService` compares a changed node with the same node aggregate in the base workspace. `Domain\Diff\WordDiffer` is the word-level diff and `Domain\Diff\RichTextDiffer` the markup-level comparison, which has no injected dependencies and no content repository knowledge.
+- Neos 9 has no sorting index. A position is the place among the siblings that exist in both workspaces, and it is shown only for the node the content repository recorded as moved.
+- `Controller/PreviewController.php` renders pages through `neos/workspace-review/preview?node=<node address>` in frontend mode, with the Fusion content cache disabled and `Cache-Control: no-store`.
+- `Resources/Private/Fusion/Root.fusion` adds node aggregate ids to `Neos.Neos:ContentComponent` and `Neos.Neos:Content` in that preview. Public page rendering is unaffected.
+
+### Differences to 1.x on Neos 8
+
+- **Publishing and discarding act on node aggregates.** The content repository publishes and discards a node in all dimension space points it was changed in, also when only one of them was selected.
+- **Document filters and popup results use Neos 9 identities.** Node aggregate ids and node addresses replace node paths and context paths; the popup result carries `nodeAddress` instead of `contextPath`.
+- **Times after a rebase.** Publishing part of a workspace rebases the rest, which sets the modification time of the remaining changes to the time of the rebase.
+- **The edit button opens the Neos UI in the user's own workspace,** as the Neos 9 UI always does.
 
 ## Tests
 
@@ -165,4 +175,4 @@ ddev exec bin/phpunit --configuration Build/BuildEssentials/PhpUnit/UnitTests.xm
   DistributionPackages/NEOSidekick.WorkspaceReview/Tests/Unit
 ```
 
-GitHub Actions runs the same suite plus `phpcs` and `phpstan` on PHP 8.2 × Neos 8.3 and PHP 8.4 × Neos 8.4.
+GitHub Actions runs the same suite plus `phpcs` and `phpstan` on PHP 8.3 and 8.4 × Neos 9.0 and 9.1.
