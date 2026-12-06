@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<!--
+    PROTOTYPE, throw away. Wayfinder ticket:
+    https://github.com/NEOSidekick/NEOSidekick.WorkspaceReview/issues/12
+    Question: how should the change list show the relationship of nested content elements (Q2),
+    and where else should it show (Q3)?
+    Four variants of the change cards of one page, switchable with ?variant=A..D and the bottom bar
+    (or the arrow keys); ?where=list|compare toggles whether the visual compare names the path too.
+    The data is the page "Text Hero" of the multi-site reproduction (#7), workspace user-reviewer.
+    Cards marked "constructed" are not in the reproduction: they probe deeper nesting, named
+    content collections and a container that has a card of its own.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PROTOTYPE: nested content elements</title>
+<style>
+    :root {
+        --gray-darkest: #141414; --gray-darker: #222; --gray-dark: #272727; --gray: #323232; --gray-light: #3f3f3f;
+        --text: #fff; --muted: #999; --subtle: #ccc;
+        --orange: #ff8700; --green: #00a338; --warning: #ff460d; --blue: #00adee;
+        --card: #2b2b2b; --card-hover: #303030; --sep: #3a3a3a;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--gray-darkest); color: var(--text); font: 14px/20px "Noto Sans", system-ui, sans-serif; }
+    .shell { max-width: 1060px; margin: 0 auto; padding: 24px 24px 120px; }
+    .intro { color: var(--muted); font-size: 12px; margin-bottom: 16px; }
+    .intro strong { color: var(--subtle); }
+
+    .page { border: 1px solid var(--gray-light); background: var(--gray-dark); }
+    .pageHeader { display: flex; gap: 12px; padding: 10px 16px 10px 8px; background: var(--gray-darker); align-items: flex-start; }
+    .pageTitle { font-size: 15px; font-weight: 600; }
+    .crumbs { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: center; font-size: 12px; line-height: 18px; color: #adadad; }
+    .crumbs .sep { color: #666; font-size: 10px; }
+    .icon { display: inline-block; width: 12px; text-align: center; margin-right: 4px; color: inherit; opacity: .85; font-size: 11px; }
+    .modeSwitch { margin-left: auto; display: flex; border: 1px solid var(--gray-light); }
+    .modeSwitch button { background: none; border: 0; color: var(--muted); font: inherit; font-size: 12px; padding: 4px 10px; cursor: pointer; }
+    .modeSwitch button[aria-pressed=true] { background: var(--blue); color: #fff; }
+
+    .card { display: flex; gap: 8px; align-items: flex-start; padding: 12px 16px 14px 5px; border-left: 3px solid var(--orange); background: var(--card); }
+    .card + .card, .group + .card, .card + .group, .group + .group { border-top: 1px solid var(--sep); }
+    .card:hover { background: var(--card-hover); }
+    .card.created { border-left-color: var(--green); }
+    .card.deleted { border-left-color: var(--warning); }
+    .checkbox { width: 14px; height: 14px; border: 1px solid #777; margin: 3px 4px 0 6px; flex: 0 0 auto; }
+    .body { flex: 1 1 auto; min-width: 0; }
+    .header { display: flex; align-items: center; gap: 10px; padding-bottom: 4px; min-width: 0; }
+    .label { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .type { font-size: 12px; color: var(--muted); white-space: nowrap; }
+    .type::before { content: '·'; margin-right: 10px; }
+    .badge { font-size: 10px; font-weight: 700; letter-spacing: .08em; padding: 0 6px; border-radius: 2px; line-height: 18px; }
+    .badge.created { background: #0b3b1c; color: #6fe39a; }
+    .badge.deleted { background: #4a1a0c; color: #ff9a7a; }
+    .badge.moved { background: #4a3300; color: #ffc266; }
+    .meta { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
+    .actions { display: flex; gap: 4px; flex: 0 0 auto; }
+    .actions span { font-size: 12px; color: var(--subtle); background: var(--gray); padding: 4px 8px; }
+    .property { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 4px 16px; padding: 3px 0; }
+    .propertyLabel { font-size: 12px; color: var(--muted); }
+    .propertyValue { font-size: 13px; color: var(--subtle); }
+    del { background: #4a1a0c; color: #ff9a7a; padding: 1px 3px; border-radius: 2px; }
+    ins { background: #0b3b1c; color: #6fe39a; text-decoration: none; padding: 1px 3px; border-radius: 2px; }
+    .arrow { color: var(--muted); margin: 0 8px; }
+    .constructed { font-size: 10px; color: #b48cff; border: 1px dashed #b48cff; padding: 0 5px; border-radius: 2px; white-space: nowrap; }
+
+    /* Variant A and D: the ancestor path above the card header. */
+    .ancestorPath { display: flex; flex-wrap: wrap; gap: 0 6px; align-items: center; font-size: 12px; line-height: 18px; color: #adadad; margin-bottom: 2px; }
+    .ancestorPath .sep { color: #666; font-size: 10px; }
+    .ancestorPath .ordinal { color: var(--muted); }
+    .ancestorPath .collection { font-style: italic; }
+
+    /* Variant B and D: indent by depth with guide lines. */
+    .indented { position: relative; }
+    .guide { position: absolute; top: 0; bottom: 0; width: 1px; background: #4a4a4a; }
+
+    /* Variant C: children grouped under their container. */
+    .group { background: var(--card); }
+    .groupHeader { display: flex; align-items: center; gap: 10px; padding: 8px 16px 8px 30px; font-size: 12px; color: var(--muted); background: #262626; border-left: 3px solid transparent; }
+    .groupHeader strong { color: var(--subtle); font-weight: 600; font-size: 13px; }
+    .groupHeader .unchanged { margin-left: auto; font-style: italic; }
+    .groupChildren { margin-left: 24px; border-left: 1px solid #4a4a4a; }
+    .groupChildren > .card { border-top: 1px solid var(--sep); }
+    .groupChildren > .card:first-child { border-top: 0; }
+
+    /* Visual compare mock (Q3). */
+    .frame { background: #f4f4f4; color: #222; padding: 18px 28px 28px; font-family: Georgia, serif; }
+    .frame h2 { font-size: 20px; margin: 22px 0 10px; }
+    .frame .section { position: relative; padding: 10px 12px; margin: 14px 0; border-radius: 4px; }
+    .frame .item { position: relative; padding: 6px 10px; margin: 6px 0; background: #fff; border-radius: 3px; }
+    .halo { outline: 3px solid var(--orange); outline-offset: 2px; }
+    .halo.created { outline-color: var(--green); }
+    .halo .chip { position: absolute; top: -13px; left: 8px; max-width: calc(100% - 16px); padding: 2px 8px; border-radius: 10px; background: var(--orange); color: #fff; font: 600 11px/16px "Noto Sans", sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .halo.created .chip { background: var(--green); }
+    .unplaced { margin-top: 24px; padding: 12px 14px; background: #fff3ee; border: 1px solid #ffb59e; font: 13px/20px "Noto Sans", sans-serif; }
+    .unplaced button { display: block; margin: 4px 0; background: none; border: 0; padding: 0; color: #b3330a; font: inherit; text-decoration: underline; cursor: pointer; text-align: left; }
+
+    /* The prototype switcher: not part of the design. */
+    .switcher { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 6px; align-items: center; padding: 6px 8px; border-radius: 999px; background: #fff; color: #111; box-shadow: 0 6px 24px rgba(0,0,0,.5); font: 600 13px/20px system-ui, sans-serif; z-index: 10; }
+    .switcher button { white-space: nowrap; border: 0; background: #eee; border-radius: 999px; padding: 4px 12px; font: inherit; cursor: pointer; }
+    .switcher .current { min-width: 240px; white-space: nowrap; text-align: center; }
+    .switcher .divider { width: 1px; height: 20px; background: #ccc; margin: 0 4px; }
+    .stateDump { margin-top: 16px; font: 11px/16px ui-monospace, monospace; color: #777; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div class="shell">
+    <div class="intro">
+        <strong>PROTOTYPE</strong> for “How should nested content elements show their relationship?”.
+        Real data: page “Text Hero” of the reproduction. Purple <span class="constructed">constructed</span> cards are added to probe deeper nesting, named collections and a container with its own card.
+        Note: the page has two sections labelled “FAQ” and two team sections.
+    </div>
+    <div id="app"></div>
+    <div class="stateDump" id="state"></div>
+</div>
+<div class="switcher" role="toolbar" aria-label="Prototype switcher">
+    <button type="button" id="prev" title="Previous variant (←)">‹</button>
+    <span class="current" id="current"></span>
+    <button type="button" id="next" title="Next variant (→)">›</button>
+    <span class="divider"></span>
+    <button type="button" id="where" title="Q3: also name the path in the visual compare?"></button>
+</div>
+<script>
+const ICON = { section: '▤', item: '▪', collection: '⌗', page: '▯', site: '◍' };
+
+// The top-level content of the page in the workspace, in page order (main collection).
+// Position counts only the sections a visitor sees; the deleted gallery is not counted.
+const SECTIONS = [
+    { id: 'logo', label: 'Logo-Slider', type: 'Logo-Slider' },
+    { id: 'faqA', label: 'FAQ', type: 'FAQ-Bereich' },
+    { id: 'timeline', label: 'Timeline', type: 'Timeline' },
+    { id: 'faqB', label: 'FAQ', type: 'FAQ-Bereich' },
+    { id: 'teaserList', label: 'Teaser List', type: 'Teaser-Liste' },
+    { id: 'teaserSlider', label: 'Teaser-Slider', type: 'Teaser-Slider' },
+    { id: 'teamGrid', label: 'Team Grid', type: 'Team' },
+    { id: 'teamList', label: 'Team list', type: 'Team' },
+    { id: 'blog', label: 'Blog', type: 'Blog-Teaser' },
+    { id: 'form', label: 'Form', type: 'Formular' },
+];
+const section = (id) => {
+    const index = SECTIONS.findIndex((s) => s.id === id);
+    const s = SECTIONS[index];
+    const sameLabel = SECTIONS.filter((other) => other.label === s.label);
+    return { id, label: s.label, type: s.type, kind: 'section', ordinal: sameLabel.length > 1 ? sameLabel.indexOf(s) + 1 : null, sameLabelCount: sameLabel.length, position: index + 1 };
+};
+const collection = (id, label) => ({ id, label, kind: 'collection' });
+
+// The changes of the page, in the order the review sorts them (page order, container first).
+const CHANGES = [
+    { id: 'gallery', label: 'Picture gallery', type: 'Bildergalerie', status: 'deleted', ancestors: [], props: [['Element', 'Deleted']] },
+    { id: 'newFaq', label: 'New FAQ question on site', type: 'FAQ Eintrag', status: 'created', ancestors: [section('faqA')], props: [['Title', '<ins>New FAQ question on site</ins>']] },
+    { id: 'timeline', label: 'Timeline', type: 'Timeline', status: 'moved', ancestors: [], props: [['Position', '<del>6 of 10</del><span class="arrow">→</span><ins>3 of 10</ins>']] },
+    { id: 'faqItem', label: 'FAQ question edited on site', type: 'FAQ Eintrag', status: 'changed', ancestors: [section('faqB')], props: [['Title', '<del>Warum ist das wichtig?</del><span class="arrow">→</span><ins>FAQ question edited on site</ins>']] },
+    { id: 'teamMember', label: 'Roland Schütz – Gründer Code Q', type: 'Team-Mitglied', status: 'deleted', ancestors: [section('teamGrid')], props: [['Element', 'Deleted']] },
+    { id: 'teamList', label: 'Unser Team', type: 'Team', status: 'changed', constructed: true, ancestors: [], props: [['Title', '<del>Team list</del><span class="arrow">→</span><ins>Unser Team</ins>']], isContainerOf: 'teamList' },
+    { id: 'clara', label: 'Clara Borek – Storytellerin', type: 'Team-Mitglied', status: 'changed', constructed: true, ancestors: [section('teamList')], props: [['Role', '<del>Storyteller</del><span class="arrow">→</span><ins>Storytellerin</ins>']] },
+    { id: 'emailField', label: 'Deine E-Mail-Adresse', type: 'E-Mail-Feld', status: 'changed', constructed: true, ancestors: [section('form'), collection('fields', 'Fields')], props: [['Label', 'Deine <del>E-Mail Adresse</del><ins>E-Mail-Adresse</ins>']] },
+    { id: 'mailAction', label: 'Neue Nachricht von {name}', type: 'E-Mail-Aktion', status: 'changed', constructed: true, ancestors: [section('form'), collection('actions', 'Actions')], props: [['Recipient', '<del>john@acme.com</del><span class="arrow">→</span><ins>office@acme.com</ins>']] },
+];
+// A change that is itself the container another change sits in.
+const CARD_FOR_CONTAINER = { teamList: 'teamList' };
+
+const VARIANTS = {
+    A: 'Path on the card',
+    B: 'Indent by depth',
+    C: 'Grouped under the container',
+    D: 'Indent + path to the nearest card',
+};
+const KEYS = Object.keys(VARIANTS);
+const params = new URLSearchParams(location.search);
+let variant = KEYS.includes(params.get('variant')) ? params.get('variant') : 'A';
+let where = params.get('where') === 'compare' ? 'compare' : 'list';
+let mode = 'list';
+
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const ordinalText = (a) => (a.ordinal ? `<span class="ordinal">(${a.ordinal} of ${a.sameLabelCount})</span>` : '');
+const crumb = (a) => `<span class="${a.kind === 'collection' ? 'collection' : ''}"><span class="icon">${ICON[a.kind]}</span>${esc(a.label)} ${a.kind === 'section' ? ordinalText(a) : ''}</span>`;
+const pathHtml = (ancestors) =>
+    ancestors.length ? `<div class="ancestorPath">${ancestors.map(crumb).join('<span class="sep">›</span>')}<span class="sep">›</span></div>` : '';
+const pathText = (ancestors) =>
+    ancestors.map((a) => a.label + (a.ordinal ? ` (${a.ordinal} of ${a.sameLabelCount})` : '')).join(' › ');
+
+function card(change, { path = '', style = '', guides = '' } = {}) {
+    const badge = change.status === 'changed' ? '' : `<span class="badge ${change.status}">${change.status.toUpperCase()}</span>`;
+    return `<div class="card ${change.status} ${guides ? 'indented' : ''}" style="${style}">${guides}
+        <span class="checkbox"></span>
+        <div class="body">
+            ${path}
+            <div class="header">
+                <span class="label">${esc(change.label)}</span><span class="type">${esc(change.type)}</span>${badge}
+                ${change.constructed ? '<span class="constructed">constructed</span>' : ''}
+                <span class="meta">◷ 2 days ago</span>
+            </div>
+            ${change.props.map(([l, v]) => `<div class="property"><span class="propertyLabel">${l}</span><span class="propertyValue">${v}</span></div>`).join('')}
+        </div>
+        <div class="actions"><span>ⓘ</span><span>Discard</span><span>Publish</span></div>
+    </div>`;
+}
+
+function guidesFor(depth) {
+    let html = '';
+    for (let level = 1; level <= depth; level++) html += `<span class="guide" style="left:${level * 24 - 6}px"></span>`;
+    return html;
+}
+
+// The ancestors that have no card of their own above this change, counted from the nearest one that has.
+function ancestorsBelowNearestCard(change) {
+    let start = 0;
+    change.ancestors.forEach((a, index) => { if (CARD_FOR_CONTAINER[a.id]) start = index + 1; });
+    return change.ancestors.slice(start);
+}
+
+const renderers = {
+    A: () => CHANGES.map((c) => card(c, { path: pathHtml(c.ancestors) })).join(''),
+    B: () => CHANGES.map((c) => {
+        const depth = c.ancestors.length;
+        return card(c, { style: `padding-left:${5 + depth * 24}px`, guides: guidesFor(depth) });
+    }).join(''),
+    C: () => {
+        // Consecutive changes that share the top-level container form one group; inside it,
+        // changes that share a named collection form a sub-group.
+        let html = '';
+        let i = 0;
+        while (i < CHANGES.length) {
+            const c = CHANGES[i];
+            const containerCard = c.isContainerOf;
+            const top = c.ancestors[0];
+            if (!top && !containerCard) { html += card(c); i++; continue; }
+            const groupId = containerCard || top.id;
+            const members = [];
+            let j = containerCard ? i + 1 : i;
+            while (j < CHANGES.length && CHANGES[j].ancestors[0] && CHANGES[j].ancestors[0].id === groupId) members.push(CHANGES[j++]);
+            const s = section(groupId);
+            const head = containerCard
+                ? card(c)
+                : `<div class="groupHeader"><span class="icon">${ICON.section}</span><strong>${esc(s.label)}</strong> ${ordinalText(s)}<span>· ${esc(s.type)}</span><span class="unchanged">unchanged, section ${s.position} of ${SECTIONS.length}</span></div>`;
+            let children = '';
+            let k = 0;
+            while (k < members.length) {
+                const sub = members[k].ancestors[1];
+                if (!sub) { children += card(members[k]); k++; continue; }
+                const subMembers = [];
+                while (k < members.length && members[k].ancestors[1] && members[k].ancestors[1].id === sub.id) subMembers.push(members[k++]);
+                children += `<div class="group"><div class="groupHeader"><span class="icon">${ICON.collection}</span><strong>${esc(sub.label)}</strong><span class="unchanged">collection</span></div><div class="groupChildren">${subMembers.map((m) => card(m)).join('')}</div></div>`;
+            }
+            html += `<div class="group">${head}<div class="groupChildren">${children}</div></div>`;
+            i = j;
+        }
+        return html;
+    },
+    D: () => CHANGES.map((c) => {
+        const depth = c.ancestors.length;
+        return card(c, { path: pathHtml(ancestorsBelowNearestCard(c)), style: `padding-left:${5 + depth * 24}px`, guides: guidesFor(depth) });
+    }).join(''),
+};
+
+function compareFrame() {
+    const named = where === 'compare';
+    const chip = (c) => {
+        const status = { created: 'Created', changed: 'Changed', moved: 'Moved', deleted: 'Deleted' }[c.status];
+        const path = named && c.ancestors.length ? `${pathText(c.ancestors)} › ` : '';
+        return `${status} · ${path}${c.type}`;
+    };
+    const halo = (c, inner, cls = 'item') => `<div class="${cls} halo ${c.status}"><span class="chip" title="${esc(c.label)}">${esc(chip(c))}</span>${inner}</div>`;
+    const byId = Object.fromEntries(CHANGES.map((c) => [c.id, c]));
+    return `<div class="frame">
+        <div class="section"><h2>Logo-Slider</h2>▢ ▢ ▢ ▢</div>
+        <div class="section"><h2>FAQ</h2>
+            <div class="item">Warum ist das wichtig?</div><div class="item">Warum sind wir hier?</div><div class="item">Wo wollen wir hin?</div>
+            ${halo(byId.newFaq, 'New FAQ question on site')}
+        </div>
+        ${halo(byId.timeline, '<h2>Timeline</h2>2025 · 2024 · 2022', 'section')}
+        <div class="section"><h2>FAQ</h2>
+            ${halo(byId.faqItem, 'FAQ question edited on site')}
+            <div class="item">Warum sind wir hier?</div><div class="item">Wo wollen wir hin?</div>
+        </div>
+        <div class="section"><h2>Team Grid</h2><div class="item">Clara Borek – Storyteller</div></div>
+        <div class="unplaced"><strong>Changes that are not on the rendered page:</strong>
+            ${['gallery', 'teamMember'].map((id) => {
+                const c = byId[id];
+                const path = named && c.ancestors.length ? `${pathText(c.ancestors)} › ` : '';
+                return `<button type="button">Deleted · ${esc(c.type)} · ${esc(path + c.label)}</button>`;
+            }).join('')}
+        </div>
+    </div>`;
+}
+
+function render() {
+    const body = mode === 'list' ? renderers[variant]() : compareFrame();
+    document.getElementById('app').innerHTML = `<section class="page">
+        <div class="pageHeader">
+            <span class="checkbox"></span>
+            <div><div class="pageTitle">Text Hero</div>
+                <div class="crumbs"><span><span class="icon">${ICON.site}</span>Site</span><span class="sep">›</span><span><span class="icon">${ICON.page}</span>Text Hero</span><span>German</span></div></div>
+            <div class="modeSwitch">
+                <button type="button" data-mode="list" aria-pressed="${mode === 'list'}">Change list</button>
+                <button type="button" data-mode="compare" aria-pressed="${mode === 'compare'}">Visual compare</button>
+            </div>
+        </div>
+        ${body}
+    </section>`;
+    document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { mode = b.dataset.mode; render(); }));
+    document.getElementById('current').textContent = `Q2 · ${variant} (${VARIANTS[variant]})`;
+    document.getElementById('where').textContent = where === 'compare' ? 'Q3: path also in visual compare' : 'Q3: path in change list only';
+    document.getElementById('state').textContent = JSON.stringify({ variant, where, mode }, null, 0);
+    const url = new URL(location.href);
+    url.searchParams.set('variant', variant);
+    url.searchParams.set('where', where);
+    history.replaceState(null, '', url);
+}
+
+function cycle(step) {
+    variant = KEYS[(KEYS.indexOf(variant) + step + KEYS.length) % KEYS.length];
+    render();
+}
+document.getElementById('prev').addEventListener('click', () => cycle(-1));
+document.getElementById('next').addEventListener('click', () => cycle(1));
+document.getElementById('where').addEventListener('click', () => { where = where === 'compare' ? 'list' : 'compare'; render(); });
+document.addEventListener('keydown', (e) => {
+    if (e.target.closest('input, textarea, [contenteditable]')) return;
+    if (e.key === 'ArrowLeft') cycle(-1);
+    if (e.key === 'ArrowRight') cycle(1);
+});
+render();
+</script>
+</body>
+</html>
