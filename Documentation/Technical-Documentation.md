@@ -82,6 +82,25 @@ The `;` of a context path has to be URL-encoded as `%3B`, because a query string
 
 After publishing or discarding selected changes, the review returns to the same pages: the arguments are kept.
 
+### Review a Neos site or subtree
+
+The module argument `subtree` narrows the review to a document and all its descendant documents. Its value is read like one entry of `document`: a node path for every dimension variant, or a context path to pin one dimension combination. A Neos site is filtered by its root:
+
+```
+/neos/management/workspaces/show?moduleArguments[workspace][__identity]=user-admin&moduleArguments[subtree]=/sites/site-b
+/neos/management/workspaces/show?moduleArguments[workspace][__identity]=user-admin&moduleArguments[subtree]=/sites/site/blog
+```
+
+It narrows the review exactly like `document`/`documents`: the change list, the visual compare, the page tree, the counts and the batch buttons. The heading reads "Review changes on Neos site *Name*" for a Neos site and "Review changes on *Page title* and its subpages" otherwise. Combined with `document`/`documents`, a page must match both.
+
+When the workspace has changes in two or more Neos sites, the review offers the filter itself, and the site roots in the page tree and in the breadcrumbs show the Neos site name, with the homepage title next to it:
+
+- **A Neos site dropdown** under "Changed pages", with "All Neos sites" and one entry per Neos site with its number of changes.
+- **"Only this"** on the site root and on every page with subpages, shown on hover or focus. On the row the review is narrowed to it reads "Show all".
+- **A chip** "Only: *Site › Page*" next to the heading removes the filter.
+
+The client switches the filter without a reload and keeps the URL in step. A `subtree` from the URL always applies and shows its chip, also when the workspace has changes in one Neos site only. After publishing or discarding, the review returns with the subtree it showed, in popup mode as well. The footer link "show all" and the notice of a subtree without changes go back to all changes.
+
 ### Review as a popup
 
 The module argument `presentation=popup` shows the review in a popup window, for example one another package opens with `window.open()`:

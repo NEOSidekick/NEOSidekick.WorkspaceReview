@@ -20,9 +20,10 @@
 
 .header {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
-    gap: 12px;
+    gap: 8px 12px;
     padding: 12px var(--theme-spacing-Full);
     border-bottom: 1px solid var(--theme-grayLight);
 }
@@ -87,4 +88,24 @@
     .sidebar {
         max-height: 280px;
     }
+}
+
+.siteSelect {
+    flex: 1 0 100%;
+    box-sizing: border-box;
+    width: 100%;
+    height: 32px;
+    margin: 0;
+    padding: 0 var(--theme-spacing-Half);
+    border: 1px solid var(--theme-grayLight);
+    border-radius: 0;
+    background: var(--theme-grayDarker);
+    font: inherit;
+    font-size: var(--theme-fontSize-base);
+    color: var(--theme-textOnGray);
+}
+
+.siteSelect:focus-visible {
+    outline: 2px solid var(--theme-blue);
+    outline-offset: -1px;
 }

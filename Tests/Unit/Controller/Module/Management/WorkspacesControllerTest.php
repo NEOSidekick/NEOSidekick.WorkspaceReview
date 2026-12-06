@@ -94,6 +94,20 @@ class WorkspacesControllerTest extends UnitTestCase
     /**
      * @test
      */
+    public function anActionReturnsToTheReviewOfItsSubtree(): void
+    {
+        $workspace = $this->createMock(Workspace::class);
+        $controller = $this->createController();
+        $controller->prepareForTest($workspace, ['/sites/site/a'], true, null, '/sites/site-b');
+        self::assertSame(
+            ['show', ['workspace' => $workspace, 'documents' => ['/sites/site/a'], 'subtree' => '/sites/site-b', 'presentation' => 'popup']],
+            $controller->redirectToReviewForTest('show', null, ['workspace' => $workspace])
+        );
+    }
+
+    /**
+     * @test
+     */
     public function onlyThePopupReturnsToTheReviewAfterTheWholeWorkspaceWasPublished(): void
     {
         $workspace = $this->createMock(Workspace::class);
@@ -540,9 +554,9 @@ class WorkspacesControllerTest extends UnitTestCase
                 $this->initializeView($view);
             }
 
-            public function prepareForTest(Workspace $workspace, array $documents, bool $popup, ?array $result): void
+            public function prepareForTest(Workspace $workspace, array $documents, bool $popup, ?array $result, ?string $subtree = null): void
             {
-                $this->reviewRedirect = ['workspace' => $workspace, 'documents' => $documents, 'popup' => $popup];
+                $this->reviewRedirect = ['workspace' => $workspace, 'documents' => $documents, 'subtree' => $subtree, 'popup' => $popup];
                 $this->pendingPopupResult = $result;
             }
 

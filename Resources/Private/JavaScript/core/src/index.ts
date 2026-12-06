@@ -21,6 +21,7 @@ export { Kbd } from './components/Kbd';
 export { SrOnly } from './components/SrOnly';
 export { HelpTip } from './components/HelpTip';
 export { ReviewHeading } from './components/ReviewHeading';
+export { ShowAllLink } from './components/ShowAllLink';
 export { NodeTypeIcon } from './components/NodeTypeIcon';
 export { Dialog } from './components/Dialog';
 export { ErrorBoundary } from './components/ErrorBoundary';

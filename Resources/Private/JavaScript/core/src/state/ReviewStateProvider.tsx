@@ -1,10 +1,19 @@
 import * as React from 'react';
-import { createContext, useCallback, useContext, useMemo, useReducer, useRef } from 'react';
+import { createContext, useCallback, useContext, useMemo, useReducer, useRef, useState } from 'react';
 
-import { MODE_STORAGE_KEY } from '../constants';
-import { clampPageIndex, collectTreeRows, filterTreeRows } from '../domain/pages';
+import { MODE_STORAGE_KEY, SUBTREE_ARGUMENT } from '../constants';
+import {
+    clampPageIndex,
+    collectSiteRoots,
+    collectTreeRows,
+    countChangedSites,
+    filterTreeRows,
+    isNarrowed,
+    parseDocumentFilter,
+    subtreeLabel,
+} from '../domain/pages';
 import { focusWithoutScroll, pageElement, scrollIntoView, sidebarLinkElement } from '../dom';
-import type { DocumentFilter, TreeRow } from '../domain/pages';
+import type { DocumentFilter, SiteRoot, TreeRow } from '../domain/pages';
 import { readViewMode, safeLocalStorage } from '../domain/viewMode';
 import type { StorageLike } from '../domain/viewMode';
 import { createInitialState, reviewReducer } from './reducer';
@@ -17,10 +26,22 @@ export interface ReviewData {
     pages: ChangedPage[];
     /** Every changed page of the workspace, whatever the review shows. */
     allPages: ChangedPage[];
-    /** True while document filters narrow the review. */
+    /** True while document or subtree filters narrow the review. */
     isFiltered: boolean;
     /** The number of documents the review is narrowed to, 0 for the whole workspace. */
     documentCount: number;
+    /** The "subtree" argument as given, null without a subtree filter. */
+    subtree: string | null;
+    /** With changes in two or more Neos sites the subtree filter is offered and sites show their name. */
+    isMultiSite: boolean;
+    /** The subtree filter as the chip names it: "Site › Page". */
+    subtreeLabel: string | null;
+    /** The Neos site the review is narrowed to, when the subtree is a whole Neos site. */
+    subtreeSite: SiteRoot | null;
+    /** The Neos sites with changes, for the site dropdown. */
+    siteRoots: SiteRoot[];
+    /** Every row of the page tree, whatever the review shows. */
+    allTreeRows: TreeRow[];
     treeRows: TreeRow[];
     features: FeatureFlags;
     uris: ModuleUris;
@@ -29,6 +50,8 @@ export interface ReviewData {
 }
 
 export interface ReviewActions {
+    /** Replaces the subtree filter, null shows all pages again. */
+    setSubtree(subtree: string | null): void;
     setViewMode(mode: ViewMode): void;
     setActivePage(index: number): void;
     setCollapsed(pageId: string, collapsed: boolean): void;
@@ -47,6 +70,8 @@ const DataContext = createContext<ReviewData | null>(null);
 interface ProviderProps extends Pick<ReviewData, 'workspace' | 'features' | 'uris'> {
     isPopup?: boolean;
     documentFilters: DocumentFilter[];
+    /** The "subtree" argument the review was opened with. */
+    initialSubtree?: string | null;
     children: React.ReactNode;
 }
 
@@ -58,6 +83,7 @@ export function ReviewStateProvider({
     features,
     uris,
     documentFilters,
+    initialSubtree = null,
     isPopup = false,
     children,
 }: ProviderProps) {
@@ -65,11 +91,18 @@ export function ReviewStateProvider({
     if (storageRef.current === null) storageRef.current = safeLocalStorage();
     const storage = storageRef.current;
 
-    const allTreeRows = useMemo(() => collectTreeRows(workspace), [workspace]);
+    const [subtree, setSubtreeState] = useState<string | null>(initialSubtree || null);
+    const isMultiSite = useMemo(() => countChangedSites(collectTreeRows(workspace)) >= 2, [workspace]);
+    const allTreeRows = useMemo(() => collectTreeRows(workspace, isMultiSite), [workspace, isMultiSite]);
+    const siteRoots = useMemo(() => collectSiteRoots(allTreeRows), [allTreeRows]);
     const allPages = useMemo(() => changedPagesOf(allTreeRows), [allTreeRows]);
+    const filter = useMemo(
+        () => ({ documents: documentFilters, subtree: parseDocumentFilter(subtree) }),
+        [documentFilters, subtree],
+    );
     const treeRows = useMemo(
-        () => (documentFilters.length ? filterTreeRows(allTreeRows, documentFilters) : allTreeRows),
-        [allTreeRows, documentFilters],
+        () => (isNarrowed(filter) ? filterTreeRows(allTreeRows, filter) : allTreeRows),
+        [allTreeRows, filter],
     );
     const pages = useMemo(() => changedPagesOf(treeRows), [treeRows]);
 
@@ -88,6 +121,15 @@ export function ReviewStateProvider({
             }
         };
         return {
+            setSubtree(next) {
+                setSubtreeState(next);
+                dispatch({ type: 'setActivePage', index: 0 });
+                // The URL follows without a reload, so a reload or a bookmark keeps the filter.
+                const url = new URL(window.location.href);
+                if (next) url.searchParams.set(SUBTREE_ARGUMENT, next);
+                else url.searchParams.delete(SUBTREE_ARGUMENT);
+                window.history.replaceState(window.history.state, '', url.toString());
+            },
             setViewMode(mode) {
                 persistViewMode(mode);
                 dispatch({ type: 'setViewMode', mode });
@@ -125,14 +167,34 @@ export function ReviewStateProvider({
             workspace,
             pages,
             allPages,
-            isFiltered: documentFilters.length > 0,
+            isFiltered: isNarrowed(filter),
             documentCount: documentFilters.length,
+            subtree,
+            subtreeLabel: subtree === null ? null : subtreeLabel(allTreeRows, subtree, isMultiSite),
+            subtreeSite: (isMultiSite && siteRoots.find((site) => site.nodePath === subtree)) || null,
+            isMultiSite,
+            siteRoots,
+            allTreeRows,
             treeRows,
             features,
             uris,
             isPopup,
         }),
-        [workspace, pages, allPages, documentFilters, treeRows, features, uris, isPopup],
+        [
+            workspace,
+            pages,
+            allPages,
+            filter,
+            documentFilters,
+            subtree,
+            isMultiSite,
+            siteRoots,
+            allTreeRows,
+            treeRows,
+            features,
+            uris,
+            isPopup,
+        ],
     );
 
     return (

@@ -18,6 +18,7 @@ interface ReviewRootProps {
     workspaceName: string;
     features: FeatureFlags;
     documentFilters: DocumentFilter[];
+    initialSubtree: string | null;
     uris: ModuleUris;
     isPopup: boolean;
     /** What the publishing action that led here did; only ever set in a popup. */
@@ -31,6 +32,7 @@ export function ReviewRoot({
     workspaceName,
     features,
     documentFilters,
+    initialSubtree,
     uris,
     isPopup,
     popupResults,
@@ -66,6 +68,7 @@ export function ReviewRoot({
             features={features}
             uris={uris}
             documentFilters={documentFilters}
+            initialSubtree={initialSubtree}
             isPopup={isPopup}
         >
             <App popupResults={popupResults} />

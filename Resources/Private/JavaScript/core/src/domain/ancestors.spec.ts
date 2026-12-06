@@ -9,7 +9,7 @@ const translate = (_id: string, fallback: string, args?: Array<string | number> 
 
 function ancestor(label: string, sameLabelPosition: number | null = null, sameLabelCount = 1): NodeAncestor {
     return {
-        node: { identifier: label, label, icon: '', dimensionLabel: null, isHidden: false },
+        node: { identifier: label, label, icon: '', dimensionLabel: null, isHidden: false, nodePath: `/sites/site/${label}` },
         isCollection: false,
         sameLabelPosition,
         sameLabelCount,
