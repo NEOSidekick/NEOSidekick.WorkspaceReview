@@ -329,3 +329,18 @@
         margin-left: 0;
     }
 }
+
+/* The ancestors of a nested element, a quiet line above its header. */
+.ancestorPath {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--theme-spacing-Quarter);
+    margin-bottom: 2px;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--theme-colors-ContrastBright);
+}
+
+.ancestorCollection {
+    font-style: italic;
+}
