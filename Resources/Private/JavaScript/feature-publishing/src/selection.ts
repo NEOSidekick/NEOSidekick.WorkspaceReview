@@ -114,3 +114,20 @@ export function allSelectionState(pages: SelectablePage[], selection: Selection)
     if (!total || !selected) return 'none';
     return selected === total ? 'all' : 'some';
 }
+
+/**
+ * The changes Neos publishes or discards together with a card's node: those
+ * below it on the same page in the same dimensions. Child pages are pages of
+ * their own and never in this page's changes.
+ */
+export function nestedChangesOf(
+    page: { changes: Pick<NodeChange, 'contextPath' | 'nodePath'>[] } | undefined,
+    change: Pick<NodeChange, 'contextPath' | 'nodePath'>,
+): number {
+    if (!page) return 0;
+    const dimensions = dimensionsOf(change.contextPath);
+    return page.changes.filter(
+        (other) =>
+            other.nodePath.indexOf(`${change.nodePath}/`) === 0 && dimensionsOf(other.contextPath) === dimensions,
+    ).length;
+}
