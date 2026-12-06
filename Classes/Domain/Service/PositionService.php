@@ -37,10 +37,9 @@ class PositionService
      * service and the API. Returns null when the position did not change or
      * cannot be stated honestly.
      *
-     * @param bool $isMoved whether the content repository recorded a move of the node
      * @return array<string, mixed>|null
      */
-    public function renderPositionChange(Node $originalNode, Node $changedNode, bool $isMoved): ?array
+    public function renderPositionChange(Node $originalNode, Node $changedNode): ?array
     {
         $originalParent = $this->nodeAccessService->parent($originalNode);
         $changedParent = $this->nodeAccessService->parent($changedNode);
@@ -71,9 +70,6 @@ class PositionService
 
         $propertyLabel = $this->propertyLabelService->translate('system.position');
         if ($originalPosition['ordinal'] === $changedPosition['ordinal']) {
-            if (!$isMoved) {
-                return null;
-            }
             // Moved and moved back, or moved relative to a sibling that was
             // created or deleted in this workspace: the place among the
             // elements that already existed stays the same.
