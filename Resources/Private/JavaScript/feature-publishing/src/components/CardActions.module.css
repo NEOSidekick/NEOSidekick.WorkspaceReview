@@ -3,6 +3,7 @@
     flex: 0 0 auto;
     gap: var(--theme-spacing-Quarter);
     align-self: flex-start;
+    margin-left: auto;
 }
 
 .actions button {
