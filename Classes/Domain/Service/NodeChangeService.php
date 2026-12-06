@@ -437,7 +437,12 @@ class NodeChangeService
             ]);
             return $changes;
         }
-        $positionChange = $this->positionService->renderPositionChange($originalNode, $changedNode, $recordedMove);
+        if (!$recordedMove) {
+            // Moving a node renumbers its siblings, which the content
+            // repository does not count as a move of theirs.
+            return $changes;
+        }
+        $positionChange = $this->positionService->renderPositionChange($originalNode, $changedNode);
         if ($positionChange !== null) {
             // The service answers in SDL vocabulary; only the defaults
             // of an entry are filled in here.

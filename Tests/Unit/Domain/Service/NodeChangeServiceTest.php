@@ -315,6 +315,17 @@ class NodeChangeServiceTest extends UnitTestCase
     }
 
     #[Test]
+    public function renderContentChangesIgnoresASiblingThatMovedAboveTheNode(): void
+    {
+        $originalNode = $this->createNode([], parent: $this->createParent('example', ['moved', 'other', 'third']));
+        $changedNode = $this->createNode([], parent: $this->createParent('example', ['other', 'moved', 'third']));
+
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode, false);
+
+        self::assertArrayNotHasKey('_index', $changes);
+    }
+
+    #[Test]
     public function renderContentChangesCallsARecordedMoveThatKeptThePlaceAnInternalChange(): void
     {
         $originalNode = $this->createNode([], parent: $this->createParent('example', ['first', 'moved', 'third']));
