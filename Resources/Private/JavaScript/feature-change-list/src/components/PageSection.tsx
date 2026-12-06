@@ -7,6 +7,7 @@ import {
     focusOpener,
     openerTargetName,
     pageContextPath,
+    pageViewMode,
     useIntl,
     useReviewActions,
     useReviewData,
@@ -14,7 +15,7 @@ import {
 } from '@neosidekick/workspace-review-core';
 import type { ChangedPage } from '@neosidekick/workspace-review-core';
 import { PageCheckbox } from '@neosidekick/workspace-review-publishing';
-import { VisualCompare } from '@neosidekick/workspace-review-visual-compare';
+import { PageModeToggle, VisualCompare } from '@neosidekick/workspace-review-visual-compare';
 
 import styles from './PageSection.module.css';
 import { Breadcrumb } from './Breadcrumb';
@@ -29,12 +30,13 @@ interface PageSectionProps {
 export function PageSection({ page, pageIndex }: PageSectionProps) {
     const translate = useIntl();
     const actions = useReviewActions();
-    const { uris, features, isPopup, siteRoots, isMultiSite } = useReviewData();
+    const { uris, features, isPopup, siteRoots, isMultiSite, pages } = useReviewData();
     const siteName = isMultiSite
         ? siteRoots.find((site) => site.nodePath === page.breadcrumb[0]?.nodePath)?.siteName
         : undefined;
-    const { collapsed, viewMode } = useReviewState();
-    const isCollapsed = collapsed[page.id] === true;
+    const state = useReviewState();
+    const viewMode = pageViewMode(state, page.id);
+    const isCollapsed = state.collapsed[page.id] === true;
     const contextPath = pageContextPath(page);
     const markers = { [PAGE_ATTRIBUTE]: pageIndex };
 
@@ -52,6 +54,8 @@ export function PageSection({ page, pageIndex }: PageSectionProps) {
                     </div>
                 </div>
                 <div className={styles.actions}>
+                    {/* With one page the toolbar switch is the page's switch. */}
+                    {features.visualCompare && pages.length > 1 && <PageModeToggle pageId={page.id} />}
                     {!page.isRemoved && page.openUri && (
                         <a
                             className={styles.iconLink}

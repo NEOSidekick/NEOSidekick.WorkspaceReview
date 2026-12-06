@@ -93,7 +93,7 @@ export function VisualCompare({ page, hidden }: VisualCompareProps) {
                     bannerRemoved: styles.bannerRemoved,
                     notes: styles.notes,
                 },
-                onShowInList: (changeId) => actions.showChangeInList(changeId),
+                onShowInList: (changeId) => actions.showChangeInList(page.id, changeId),
             });
             frameRef.current = frame;
             unregister = registerVisualFrame(page.id, frame);

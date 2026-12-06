@@ -4,6 +4,7 @@ import {
     changeElements,
     focusWithoutScroll,
     pageElement,
+    pageViewMode,
     scrollIntoView,
     sidebarLinkElement,
     useJumpToPage,
@@ -12,8 +13,11 @@ import {
     useReviewState,
     visualFrameOf,
 } from '@neosidekick/workspace-review-core';
+import type { ViewMode } from '@neosidekick/workspace-review-core';
 
 import { isEditingContext, readContextAttributes, resolveReviewContext } from './context';
+
+const toggled = (mode: ViewMode): ViewMode => (mode === 'visual' ? 'list' : 'visual');
 
 /**
  * One document-level listener for the whole review, as in CodeQ.WorkspaceReview.
@@ -63,6 +67,11 @@ export function useReviewShortcuts(): void {
                 actions.setShortcutsOpen(true);
                 return;
             }
+            if (event.shiftKey && event.key === 'D' && features.visualCompare && !isEditingContext(event.target)) {
+                event.preventDefault();
+                actions.setViewMode(toggled(state.viewMode));
+                return;
+            }
             if (event.shiftKey || isEditingContext(event.target)) return;
             if (!pages.length) return;
 
@@ -105,21 +114,24 @@ export function useReviewShortcuts(): void {
                     return;
                 case ']':
                     event.preventDefault();
-                    if (state.viewMode === 'visual' && page) stepVisual(context.index, page.id, 1);
+                    if (page && pageViewMode(state, page.id) === 'visual') stepVisual(context.index, page.id, 1);
                     else if (context.change + 1 < changeElements(context.index).length) {
                         focusChange(context.index, context.change + 1);
                     }
                     return;
                 case '[':
                     event.preventDefault();
-                    if (state.viewMode === 'visual' && page) stepVisual(context.index, page.id, -1);
+                    if (page && pageViewMode(state, page.id) === 'visual') stepVisual(context.index, page.id, -1);
                     else if (context.change === 0) jumpTo(context.index, true);
                     else if (context.change > 0) focusChange(context.index, context.change - 1);
                     return;
                 case 'd':
                     if (!features.visualCompare) return;
                     event.preventDefault();
-                    actions.setViewMode(state.viewMode === 'visual' ? 'list' : 'visual');
+                    if (!page) return;
+                    // With one page the shortcut is the toolbar switch and remembers the choice.
+                    if (pages.length === 1) actions.setViewMode(toggled(pageViewMode(state, page.id)));
+                    else actions.setPageMode(page.id, toggled(pageViewMode(state, page.id)));
                     if (!context.inSidebar) focusWithoutScroll(pageElement(context.index));
                     return;
                 default:
