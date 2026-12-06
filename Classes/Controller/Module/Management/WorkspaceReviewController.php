@@ -232,7 +232,8 @@ class WorkspaceReviewController extends AbstractModuleController
      * changed in several dimension space points is published or discarded in
      * all of them.
      *
-     * @param array<string> $nodes serialized node addresses
+     * @param array $nodes serialized node addresses
+     * @psalm-param list<string> $nodes
      * @param string $action "publish" or "discard"
      * @param string $selectedWorkspace the name of the reviewed workspace
      */
