@@ -18,6 +18,12 @@
 		</style>
 	</f:if>
 
+	<f:comment>The layout leaves a module hidden from the menu out of the
+	breadcrumb, so the review adds the workspace module it belongs to.</f:comment>
+	<template id="workspace-review-breadcrumb">
+		<li><a href="{indexUri}" class="active"><i class="fas fa-th-large"></i> {neos:backend.translate(id: 'workspaces.label', source: 'Main', package: 'Neos.Workspace.Ui')}</a></li>
+	</template>
+
 	<f:if condition="{hasChanges}">
 		<f:then>
 
