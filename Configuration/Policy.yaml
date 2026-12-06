@@ -1,17 +1,11 @@
 privilegeTargets:
+  'Neos\Neos\Security\Authorization\Privilege\ModulePrivilege':
+    # The same circle of users as the workspace module of Neos.Workspace.Ui.
+    # Which workspace an action may touch is checked by the controller.
+    'NEOSidekick.WorkspaceReview:Backend.Module.Management.WorkspaceReview':
+      label: 'Access to the workspace review'
+      matcher: 'management/workspace-review'
   'Neos\Flow\Security\Authorization\Privilege\Method\MethodPrivilege':
-    # The module's ModulePrivilege builds its method matcher from the
-    # controller configured in Settings.yaml - which now points to this
-    # package's controller. Because that controller extends the Neos core
-    # controller, the inherited action methods still carry the core class'
-    # policy interception, where only "Neos.Neos:AllControllerActions" matches
-    # and abstains. This target restores the grant on the core controller's
-    # actions for the same role that holds the module access grant in Neos.Neos.
-    # Like that grant it covers every action; which workspace an action may
-    # touch is checked by the controller.
-    'NEOSidekick.WorkspaceReview:CoreWorkspacesControllerActions':
-      label: 'Access to the inherited core workspace controller actions'
-      matcher: 'method(public Neos\Neos\Controller\Module\Management\WorkspacesController->(?!initialize).*Action())'
     'NEOSidekick.WorkspaceReview:Queries':
       label: 'Query the changes of a workspace'
       matcher: 'method(public NEOSidekick\WorkspaceReview\GraphQL\Resolver\(.*)Resolver->.*()) || method(NEOSidekick\WorkspaceReview\Controller\GraphQLController->queryAction())'
@@ -23,7 +17,7 @@ roles:
   'Neos.Neos:AbstractEditor':
     privileges:
       -
-        privilegeTarget: 'NEOSidekick.WorkspaceReview:CoreWorkspacesControllerActions'
+        privilegeTarget: 'NEOSidekick.WorkspaceReview:Backend.Module.Management.WorkspaceReview'
         permission: GRANT
       -
         privilegeTarget: 'NEOSidekick.WorkspaceReview:Queries'

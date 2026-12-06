@@ -8,7 +8,7 @@ namespace NEOSidekick\WorkspaceReview\Domain\Service;
  * This file is part of the NEOSidekick.WorkspaceReview package.
  */
 
-use Neos\ContentRepository\Domain\Model\NodeInterface;
+use Neos\ContentRepository\Core\NodeType\NodeType;
 use Neos\Flow\Annotations as Flow;
 use Neos\Flow\I18n\EelHelper\TranslationHelper;
 use Neos\Flow\I18n\Locale;
@@ -100,10 +100,11 @@ class PropertyLabelService
      * type without a "ui.label" leaves only the property name, which is
      * humanized ("subtitleColor" -> "Subtitle color") instead of shown raw.
      */
-    public function getPropertyLabel(string $propertyName, NodeInterface $changedNode): string
+    public function getPropertyLabel(string $propertyName, ?NodeType $nodeType): string
     {
-        $properties = $changedNode->getNodeType()->getProperties();
-        $configuredLabel = $properties[$propertyName]['ui']['label'] ?? $propertyName;
+        $configuredLabel = $nodeType?->getConfiguration('properties.' . $propertyName . '.ui.label')
+            ?? $nodeType?->getConfiguration('references.' . $propertyName . '.ui.label')
+            ?? $propertyName;
         $label = $this->translateShorthand((string)$configuredLabel);
         if ($label === $propertyName) {
             $label = ucfirst(strtolower((string)preg_replace('/(?<!^)[A-Z]/', ' $0', $propertyName)));
@@ -115,10 +116,9 @@ class PropertyLabelService
      * Returns the configured value-label map of a select box or toggle editor,
      * or null if the property has no such static options.
      */
-    public function getEditorValues(string $propertyName, NodeInterface $node): ?array
+    public function getEditorValues(string $propertyName, ?NodeType $nodeType): ?array
     {
-        $properties = $node->getNodeType()->getProperties();
-        $values = $properties[$propertyName]['ui']['inspector']['editorOptions']['values'] ?? null;
+        $values = $nodeType?->getConfiguration('properties.' . $propertyName . '.ui.inspector.editorOptions.values');
         return is_array($values) && $values !== [] ? $values : null;
     }
 
@@ -128,7 +128,7 @@ class PropertyLabelService
      *
      * @param mixed $value
      */
-    public function renderValueLabel($value, string $propertyName, NodeInterface $node): string
+    public function renderValueLabel($value, string $propertyName, ?NodeType $nodeType): string
     {
         if ($value === null || $value === '' || $value === []) {
             return $this->translate('value.empty');
@@ -136,18 +136,15 @@ class PropertyLabelService
         if (is_bool($value)) {
             return $this->translate($value ? 'value.yes' : 'value.no');
         }
-        if ($value instanceof NodeInterface) {
-            return $this->cleanLabel($value->getLabel());
-        }
         if ($value instanceof \DateTimeInterface) {
             return $value->format('d.m.Y H:i');
         }
         if (is_array($value)) {
-            $labels = array_map(fn($entry) => $this->renderValueLabel($entry, $propertyName, $node), $value);
+            $labels = array_map(fn($entry) => $this->renderValueLabel($entry, $propertyName, $nodeType), $value);
             return implode(', ', $labels);
         }
         if (is_scalar($value)) {
-            $editorValues = $this->getEditorValues($propertyName, $node);
+            $editorValues = $this->getEditorValues($propertyName, $nodeType);
             // Toggle editors may define only a description (plus an icon)
             // instead of a label, so fall back to the description.
             $valueLabel = $editorValues[(string)$value]['label'] ?? $editorValues[(string)$value]['description'] ?? null;

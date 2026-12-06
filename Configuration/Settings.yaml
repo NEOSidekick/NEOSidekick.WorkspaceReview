@@ -1,14 +1,17 @@
-# Replace the controller of the existing Management > Workspaces module.
-# The module path stays "management/workspaces", so all existing privilege
-# targets, menu entries and the publish dropdown link keep working; only the
-# implementation is swapped.
+# The review is a backend module of its own beside the workspace module of
+# Neos.Workspace.Ui. It is hidden from the menu: the review button of the
+# workspace list leads to it, see Resources/Private/Fusion/Root.fusion.
 Neos:
   Neos:
     modules:
       management:
         submodules:
-          workspaces:
-            controller: 'NEOSidekick\WorkspaceReview\Controller\Module\Management\WorkspacesController'
+          workspace-review:
+            label: 'NEOSidekick.WorkspaceReview:Main:module.label'
+            controller: 'NEOSidekick\WorkspaceReview\Controller\Module\Management\WorkspaceReviewController'
+            description: 'NEOSidekick.WorkspaceReview:Main:module.description'
+            icon: fas fa-th-large
+            hideInMenu: true
             additionalResources:
               styleSheets:
                 - 'resource://NEOSidekick.WorkspaceReview/Public/Assets/main.bundle.css'

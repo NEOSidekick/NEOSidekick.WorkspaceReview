@@ -8,7 +8,7 @@ namespace NEOSidekick\WorkspaceReview\Domain\Service;
  * This file is part of the NEOSidekick.WorkspaceReview package.
  */
 
-use Neos\ContentRepository\Domain\Model\NodeInterface;
+use Neos\ContentRepository\Core\NodeType\NodeType;
 use Neos\Flow\Annotations as Flow;
 
 /**
@@ -45,10 +45,9 @@ class NodeTypeIconService
      * NodeType has no "ui" accessor, so the icon has to be read from the full
      * configuration rather than from a getter.
      */
-    public function forNode(NodeInterface $node): string
+    public function forNodeType(?NodeType $nodeType): string
     {
-        $configuration = $node->getNodeType()->getFullConfiguration();
-        $icon = $configuration['ui']['icon'] ?? null;
+        $icon = $nodeType?->getConfiguration('ui.icon');
         return $this->normalize(is_string($icon) ? $icon : null);
     }
 }

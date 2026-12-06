@@ -9,11 +9,13 @@ namespace NEOSidekick\WorkspaceReview\GraphQL\Resolver\Type;
  */
 
 use GraphQL\Error\UserError;
-use Neos\ContentRepository\Domain\Model\Workspace;
-use Neos\ContentRepository\Domain\Repository\WorkspaceRepository;
+use Neos\ContentRepository\Core\ContentRepository;
+use Neos\ContentRepository\Core\SharedModel\Workspace\Workspace;
+use Neos\ContentRepository\Core\SharedModel\Workspace\WorkspaceName;
+use Neos\ContentRepositoryRegistry\ContentRepositoryRegistry;
 use Neos\Flow\Annotations as Flow;
-use Neos\Neos\Domain\Service\UserService;
 use NEOSidekick\WorkspaceReview\Domain\Service\ReviewService;
+use NEOSidekick\WorkspaceReview\Domain\Service\WorkspaceAccessService;
 use NEOSidekick\WorkspaceReview\GraphQL\Context\ReviewContext;
 
 /**
@@ -25,15 +27,15 @@ class QueryResolver
 {
     /**
      * @Flow\Inject
-     * @var WorkspaceRepository
+     * @var ContentRepositoryRegistry
      */
-    protected $workspaceRepository;
+    protected $contentRepositoryRegistry;
 
     /**
      * @Flow\Inject
-     * @var UserService
+     * @var WorkspaceAccessService
      */
-    protected $userService;
+    protected $workspaceAccessService;
 
     /**
      * @Flow\Inject
@@ -48,9 +50,10 @@ class QueryResolver
      */
     public function workspace($_, array $variables, ReviewContext $context): array
     {
-        $workspace = $this->findReadableWorkspace((string)($variables['name'] ?? ''));
+        $contentRepository = $this->contentRepositoryRegistry->get($context->getContentRepositoryId());
+        $workspace = $this->findReadableWorkspace($contentRepository, (string)($variables['name'] ?? ''));
 
-        return $this->reviewService->build($workspace, $context);
+        return $this->reviewService->build($contentRepository, $workspace, $context);
     }
 
     /**
@@ -59,18 +62,15 @@ class QueryResolver
      * error transform would have to log, so every editor opening someone
      * else's workspace would write an exception file.
      */
-    protected function findReadableWorkspace(string $name): Workspace
+    protected function findReadableWorkspace(ContentRepository $contentRepository, string $name): Workspace
     {
-        $workspace = $name === '' ? null : $this->workspaceRepository->findOneByName($name);
+        $workspaceName = WorkspaceName::tryFromString($name);
+        $workspace = $workspaceName === null ? null : $contentRepository->findWorkspaceByName($workspaceName);
         if (
-            !$workspace instanceof Workspace
-            || $workspace->getBaseWorkspace() === null
-            || (
-                !$this->userService->currentUserCanReadWorkspace($workspace)
-                && !$this->userService->currentUserCanManageWorkspace($workspace)
-            )
+            $workspace === null
+            || $workspace->baseWorkspaceName === null
+            || !$this->workspaceAccessService->canReview($contentRepository->id, $workspace->workspaceName)
         ) {
-            // The workspace module also lists private workspaces the user may manage.
             // Keep missing, non-reviewable and unauthorized workspaces indistinguishable.
             throw new UserError(sprintf('No reviewable workspace "%s" is available.', $name));
         }

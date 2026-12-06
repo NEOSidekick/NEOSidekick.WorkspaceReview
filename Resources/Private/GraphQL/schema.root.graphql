@@ -20,8 +20,9 @@ type Site {
 }
 
 type Dimension {
+  # the hash of the dimension space point
   hash: String!
-  # e.g. "Deutsch"; the preset label for this dimension hash
+  # e.g. "Deutsch"; the labels of the dimension values
   label: String!
   # page-tree order, including unchanged ancestors
   pages: [PageTreeEntry!]!
@@ -36,33 +37,38 @@ type PageTreeEntry {
 }
 
 type ChangedPage {
-  # "<identifier>-<dimensionHash>"
+  # "<identifier>-<dimensionSpacePointHash>"
   id: ID!
   node: NodeRef!
-  # absolute node path; the selection propagation prefix-matches it
+  # absolute node path of node names, or node aggregate ids for nodes
+  # without a name; the selection propagation prefix-matches it
   nodePath: String!
   breadcrumb: [NodeRef!]!
-  # not known to the base workspace in the node's dimensions; moved = known there under another path
+  # not known to the base workspace in the node's dimension space point; moved = known there under another parent
   isNew: Boolean!
   isMoved: Boolean!
   isRemoved: Boolean!
   # workspace rendering; null for a removed page
   previewUri: String
-  # rendering of the base-workspace context path in the page's dimensions;
-  # null when the node does not exist in that context
+  # rendering of the page in the base workspace in the same dimension space
+  # point; null when the node does not exist there
   basePreviewUri: String
-  # frontend URI in the workspace
+  # backend preview URI of the page in the workspace
   openUri: String
+  # the page in the Neos UI, which opens the current user's own workspace
+  editUri: String
   # page order
   changes: [NodeChange!]!
 }
 
 type NodeChange {
   id: ID!
-  # the node's own identifier; the visual compare matches it against the marker
+  # the node aggregate id; the visual compare matches it against the marker
   identifier: ID!
-  # value of the moduleArguments[nodes][] checkbox
-  contextPath: String!
+  # serialized node address; value of the moduleArguments[nodes][] checkbox
+  nodeAddress: String!
+  # hash of the dimension space point
+  dimensions: String!
   # absolute node path
   nodePath: String!
   label: String!
@@ -92,7 +98,7 @@ enum PropertyChangeKind {
 
 type PropertyChange {
   kind: PropertyChangeKind!
-  # node property name ("text", "_index"); entries of one property share it
+  # node property or reference name ("text", "_index"); entries of one property share it
   property: String!
   # editor label; "" (never null) on continuation entries of the same property
   label: String!
@@ -130,7 +136,7 @@ type NodeRef {
   label: String!
   # normalised Font Awesome classes
   icon: String!
-  # the node's own dimension preset label; null without dimensions
+  # the labels of the node's dimension values; null without dimensions
   dimensionLabel: String
   isHidden: Boolean!
 }

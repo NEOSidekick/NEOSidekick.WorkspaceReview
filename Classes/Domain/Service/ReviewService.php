@@ -8,31 +8,32 @@ namespace NEOSidekick\WorkspaceReview\Domain\Service;
  * This file is part of the NEOSidekick.WorkspaceReview package.
  */
 
-use Neos\ContentRepository\Domain\Model\NodeInterface;
-use Neos\ContentRepository\Domain\Model\Workspace;
-use Neos\ContentRepository\Utility;
-use Neos\Eel\FlowQuery\FlowQuery;
+use Neos\ContentRepository\Core\ContentRepository;
+use Neos\ContentRepository\Core\Projection\ContentGraph\Node;
+use Neos\ContentRepository\Core\Projection\ContentGraph\VisibilityConstraints;
+use Neos\ContentRepository\Core\SharedModel\Node\NodeAddress;
+use Neos\ContentRepository\Core\SharedModel\Workspace\Workspace;
+use Neos\ContentRepository\Core\SharedModel\Workspace\WorkspaceName;
 use Neos\Flow\Annotations as Flow;
-use Neos\Flow\Mvc\Controller\ControllerContext;
+use Neos\Flow\Mvc\ActionRequest;
 use Neos\Flow\Mvc\Routing\UriBuilder;
+use Neos\Neos\Domain\Model\SiteNodeName;
 use Neos\Neos\Domain\Repository\SiteRepository;
-use Neos\Neos\Domain\Service\ContentContextFactory;
-use Neos\Neos\Domain\Service\ContentDimensionPresetSourceInterface;
-use Neos\Neos\Domain\Service\SiteService;
-use Neos\Neos\Domain\Service\UserService;
-use Neos\Neos\Service\LinkingService;
-use Neos\Neos\Service\PublishingService;
+use Neos\Neos\Domain\Service\NodeTypeNameFactory;
+use Neos\Neos\Domain\Service\WorkspacePublishingService;
+use Neos\Neos\Domain\Service\WorkspaceService;
+use Neos\Neos\FrontendRouting\NodeUriBuilderFactory;
+use Neos\Neos\PendingChangesProjection\Change;
 use NEOSidekick\WorkspaceReview\GraphQL\Context\ReviewContext;
 
 /**
  * Builds the whole review of one workspace as a nested array shaped exactly
- * like the GraphQL schema: sites, content dimensions, the page tree of the
- * changed documents and, per document, its changes in page order.
+ * like the GraphQL schema: sites, dimension space points, the page tree of
+ * the changed documents and, per document, its changes in page order.
  *
- * The grouping loop is a port of the core module controller's
- * computeSiteChanges(): that method is protected and calls further protected
- * methods of the controller, and the GraphQL query is a separate request with
- * no module controller instance to call them on.
+ * The grouping follows the core workspace module's computeSiteChanges(),
+ * which is protected and lives in a controller the GraphQL request has no
+ * instance of.
  *
  * @Flow\Scope("singleton")
  */
@@ -40,9 +41,21 @@ class ReviewService
 {
     /**
      * @Flow\Inject
-     * @var PublishingService
+     * @var WorkspacePublishingService
      */
-    protected $publishingService;
+    protected $workspacePublishingService;
+
+    /**
+     * @Flow\Inject
+     * @var WorkspaceService
+     */
+    protected $workspaceService;
+
+    /**
+     * @Flow\Inject
+     * @var WorkspaceAccessService
+     */
+    protected $workspaceAccessService;
 
     /**
      * @Flow\Inject
@@ -52,27 +65,15 @@ class ReviewService
 
     /**
      * @Flow\Inject
-     * @var ContentContextFactory
+     * @var NodeUriBuilderFactory
      */
-    protected $contextFactory;
+    protected $nodeUriBuilderFactory;
 
     /**
      * @Flow\Inject
-     * @var ContentDimensionPresetSourceInterface
+     * @var NodeAccessService
      */
-    protected $contentDimensionPresetSource;
-
-    /**
-     * @Flow\Inject
-     * @var UserService
-     */
-    protected $userService;
-
-    /**
-     * @Flow\Inject
-     * @var LinkingService
-     */
-    protected $linkingService;
+    protected $nodeAccessService;
 
     /**
      * @Flow\Inject
@@ -93,42 +94,33 @@ class ReviewService
     protected $nodeTypeIconService;
 
     /**
-     * @Flow\Inject
-     * @var PropertyLabelService
-     */
-    protected $propertyLabelService;
-
-    /**
      * @return array<string, mixed> a Workspace as the SDL describes it
      */
-    public function build(Workspace $workspace, ReviewContext $context): array
+    public function build(ContentRepository $contentRepository, Workspace $workspace, ReviewContext $context): array
     {
-        $baseWorkspace = $workspace->getBaseWorkspace();
+        $baseWorkspaceName = $workspace->baseWorkspaceName;
 
         return [
-            'name' => $workspace->getName(),
-            'title' => $workspace->getTitle() ?: $workspace->getName(),
-            'baseWorkspaceTitle' => $baseWorkspace === null
-                ? ''
-                : ($baseWorkspace->getTitle() ?: $baseWorkspace->getName()),
-            'canPublishToBase' => $baseWorkspace !== null
-                && $this->userService->currentUserCanPublishToWorkspace($baseWorkspace),
-            'sites' => $this->buildSites($workspace, $context),
+            'name' => $workspace->workspaceName->value,
+            'title' => $this->workspaceTitle($contentRepository, $workspace->workspaceName),
+            'baseWorkspaceTitle' => $baseWorkspaceName === null ? '' : $this->workspaceTitle($contentRepository, $baseWorkspaceName),
+            'canPublishToBase' => $this->workspaceAccessService->canPublishToBase($contentRepository->id, $workspace),
+            'sites' => $baseWorkspaceName === null ? [] : $this->buildSites($contentRepository, $workspace, $baseWorkspaceName, $context->getRequest()),
         ];
+    }
+
+    protected function workspaceTitle(ContentRepository $contentRepository, WorkspaceName $workspaceName): string
+    {
+        return $this->workspaceService->getWorkspaceMetadata($contentRepository->id, $workspaceName)->title->value;
     }
 
     /**
      * @return array<int, array<string, mixed>>
      */
-    protected function buildSites(Workspace $workspace, ReviewContext $context): array
+    protected function buildSites(ContentRepository $contentRepository, Workspace $workspace, WorkspaceName $baseWorkspaceName, ActionRequest $request): array
     {
-        $baseWorkspaceName = $workspace->getBaseWorkspace() === null
-            ? 'live'
-            : $workspace->getBaseWorkspace()->getName();
-        $controllerContext = $context->getControllerContext();
-
         $sites = [];
-        foreach ($this->computeSiteChanges($workspace) as $siteNodeName => $site) {
+        foreach ($this->computeSiteChanges($contentRepository, $workspace, $baseWorkspaceName) as $siteNodeName => $site) {
             $dimensions = [];
             foreach ($site['documents'] as $dimensionHash => $documents) {
                 foreach ($documents as $documentPath => $document) {
@@ -141,45 +133,37 @@ class ReviewService
                 $dimensions[] = [
                     'hash' => (string)$dimensionHash,
                     // Every document of this group lives in the same dimension
-                    // variant, so the first one names the whole group.
+                    // space point, so the first one names the whole group.
                     'label' => $firstDocument === false
                         ? ''
-                        : ($this->renderDimensionLabel($firstDocument['documentNode']) ?? ''),
+                        : ($this->nodeAccessService->dimensionLabel($firstDocument['documentNode']) ?? ''),
                     'pages' => $this->buildPages(
                         $this->pageTreeService->computePageTree($documents),
-                        (string)$dimensionHash,
                         $baseWorkspaceName,
-                        $controllerContext
+                        $request
                     ),
                 ];
             }
             $sites[] = [
-                'name' => $this->renderSiteName((string)$siteNodeName, $site['siteNode'] ?? null),
+                'name' => $this->renderSiteName((string)$siteNodeName),
                 'dimensions' => $dimensions,
             ];
         }
         return $sites;
     }
 
-    /**
-     * @param object|null $site a Neos site, absent when the node name matches no site
-     */
-    protected function renderSiteName(string $siteNodeName, $site): string
+    protected function renderSiteName(string $siteNodeName): string
     {
-        if ($site !== null && method_exists($site, 'getName')) {
-            $name = (string)$site->getName();
-            if ($name !== '') {
-                return $name;
-            }
-        }
-        return $siteNodeName;
+        $site = $this->siteRepository->findOneByNodeName(SiteNodeName::fromString($siteNodeName));
+        $name = $site === null ? '' : (string)$site->getName();
+        return $name === '' ? $siteNodeName : $name;
     }
 
     /**
      * @param array<int, array<string, mixed>> $entries page tree entries
      * @return array<int, array<string, mixed>>
      */
-    protected function buildPages(array $entries, string $dimensionHash, string $baseWorkspaceName, ControllerContext $controllerContext): array
+    protected function buildPages(array $entries, WorkspaceName $baseWorkspaceName, ActionRequest $request): array
     {
         $pages = [];
         foreach ($entries as $entry) {
@@ -189,7 +173,7 @@ class ReviewService
                 'hasChildren' => $entry['hasChildren'],
                 'page' => $entry['document'] === null
                     ? null
-                    : $this->buildChangedPage($entry['document'], $dimensionHash, $baseWorkspaceName, $controllerContext),
+                    : $this->buildChangedPage($entry['document'], $baseWorkspaceName, $request),
             ];
         }
         return $pages;
@@ -199,20 +183,21 @@ class ReviewService
      * @param array<string, mixed> $document
      * @return array<string, mixed> a ChangedPage as the SDL describes it
      */
-    protected function buildChangedPage(array $document, string $dimensionHash, string $baseWorkspaceName, ControllerContext $controllerContext): array
+    protected function buildChangedPage(array $document, WorkspaceName $baseWorkspaceName, ActionRequest $request): array
     {
-        /** @var NodeInterface $documentNode */
+        /** @var Node $documentNode */
         $documentNode = $document['documentNode'];
         $isNew = (bool)($document['isNew'] ?? false);
-        $contextPath = $documentNode->getContextPath();
+        $isRemoved = $this->nodeAccessService->isRemoved($documentNode);
 
         $changes = [];
         foreach ($document['changes'] ?? [] as $change) {
             $changes[] = $this->nodeChangeService->buildChange(
                 $change['node'],
-                $dimensionHash,
+                $baseWorkspaceName,
                 (bool)($change['isNew'] ?? false),
                 (bool)($change['isMoved'] ?? false),
+                (bool)($change['recordedMove'] ?? false),
                 // The core disables the single-node publish button inside a new
                 // page, because publishing the element alone would orphan it.
                 !$isNew
@@ -220,16 +205,17 @@ class ReviewService
         }
 
         return [
-            'id' => $documentNode->getIdentifier() . '-' . $dimensionHash,
+            'id' => $documentNode->aggregateId->value . '-' . $documentNode->dimensionSpacePoint->hash,
             'node' => $this->buildNodeRef($documentNode),
-            'nodePath' => $documentNode->getPath(),
+            'nodePath' => $this->nodeAccessService->nodePath($documentNode),
             'breadcrumb' => array_map([$this, 'buildNodeRef'], $this->collectBreadcrumb($documentNode)),
             'isNew' => $isNew,
             'isMoved' => (bool)($document['isMoved'] ?? false),
-            'isRemoved' => $documentNode->isRemoved(),
-            'previewUri' => $documentNode->isRemoved() ? null : $this->buildPreviewUri($contextPath, $controllerContext),
-            'basePreviewUri' => $this->buildBasePreviewUri($documentNode, $baseWorkspaceName, $controllerContext),
-            'openUri' => $this->buildOpenUri($documentNode, $controllerContext),
+            'isRemoved' => $isRemoved,
+            'previewUri' => $isRemoved ? null : $this->buildPreviewUri(NodeAddress::fromNode($documentNode), $request),
+            'basePreviewUri' => $this->buildBasePreviewUri($documentNode, $baseWorkspaceName, $request),
+            'openUri' => $isRemoved ? null : $this->buildOpenUri($documentNode, $request),
+            'editUri' => $isRemoved ? null : $this->buildEditUri($documentNode, $request),
             'changes' => $changes,
         ];
     }
@@ -237,27 +223,27 @@ class ReviewService
     /**
      * @return array<string, mixed> a NodeRef as the SDL describes it
      */
-    protected function buildNodeRef(NodeInterface $node): array
+    protected function buildNodeRef(Node $node): array
     {
         return [
-            'identifier' => $node->getIdentifier(),
-            'label' => $this->propertyLabelService->cleanLabel((string)$node->getLabel()),
-            'icon' => $this->nodeTypeIconService->forNode($node),
-            'dimensionLabel' => $this->renderDimensionLabel($node),
-            'isHidden' => $node->isHidden(),
+            'identifier' => $node->aggregateId->value,
+            'label' => $this->nodeAccessService->label($node),
+            'icon' => $this->nodeTypeIconService->forNodeType($this->nodeAccessService->nodeType($node)),
+            'dimensionLabel' => $this->nodeAccessService->dimensionLabel($node),
+            'isHidden' => $this->nodeAccessService->isHidden($node),
         ];
     }
 
     /**
      * The documents from the site down to the given page, the page included.
      *
-     * @return NodeInterface[]
+     * @return Node[]
      */
-    protected function collectBreadcrumb(NodeInterface $node): array
+    protected function collectBreadcrumb(Node $node): array
     {
         $documents = [];
-        for ($current = $node; $current !== null; $current = $current->getParent()) {
-            if (!$current->getNodeType()->isOfType('Neos.Neos:Document')) {
+        foreach (array_merge([$node], $this->nodeAccessService->ancestors($node)) as $current) {
+            if (!$this->nodeAccessService->isDocument($current)) {
                 break;
             }
             $documents[] = $current;
@@ -266,170 +252,176 @@ class ReviewService
     }
 
     /**
-     * Names the content dimension variant a node lives in, the way the core
-     * partial NodeContentDimensionsInformation does: the preset label of every
-     * dimension value, translated. Null without configured dimensions.
-     */
-    protected function renderDimensionLabel(NodeInterface $node): ?string
-    {
-        $presets = $this->contentDimensionPresetSource->getAllPresets();
-        if ($presets === []) {
-            return null;
-        }
-
-        $labels = [];
-        foreach ($node->getDimensions() as $dimensionName => $dimensionValues) {
-            $preset = $this->contentDimensionPresetSource->findPresetByDimensionValues($dimensionName, $dimensionValues);
-            if ($preset === null) {
-                continue;
-            }
-            $labels[] = $this->propertyLabelService->translateShorthand((string)($preset['label'] ?? ''));
-        }
-        $label = implode(', ', array_filter($labels, static fn(string $entry): bool => $entry !== ''));
-        return $label === '' ? null : $label;
-    }
-
-    /**
      * The visual compare renders a page through this package's preview route.
      * A fresh UriBuilder on the main request is needed because the GraphQL
-     * request has its own format ("json"), for which no frontend route exists;
+     * request has its own format ("json"), for which no preview route exists;
      * setRequest() resets the format, so the route default "html" applies.
      */
-    protected function buildPreviewUri(string $contextPath, ControllerContext $controllerContext): string
+    protected function buildPreviewUri(NodeAddress $nodeAddress, ActionRequest $request): string
     {
         $uriBuilder = new UriBuilder();
-        $uriBuilder->setRequest($controllerContext->getRequest()->getMainRequest());
+        $uriBuilder->setRequest($request->getMainRequest());
         return $uriBuilder->reset()
             ->setCreateAbsoluteUri(false)
-            ->uriFor('show', ['node' => $contextPath], 'Preview', 'NEOSidekick.WorkspaceReview');
+            ->uriFor('show', ['node' => $nodeAddress->toJson()], 'Preview', 'NEOSidekick.WorkspaceReview');
     }
 
     /**
      * The "before" rendering of a page is its state in the base workspace of
-     * the reviewed one, read in the page's own dimensions. Whether that node
-     * exists is checked directly in that context.
+     * the reviewed one, read in the page's own dimension space point.
      */
-    protected function buildBasePreviewUri(NodeInterface $documentNode, string $baseWorkspaceName, ControllerContext $controllerContext): ?string
+    protected function buildBasePreviewUri(Node $documentNode, WorkspaceName $baseWorkspaceName, ActionRequest $request): ?string
     {
-        $contextProperties = $documentNode->getContext()->getProperties();
-        $contextProperties['workspaceName'] = $baseWorkspaceName;
-        $baseContext = $this->contextFactory->create($contextProperties);
-        $baseNode = $baseContext->getNodeByIdentifier($documentNode->getIdentifier());
-        if ($baseNode === null) {
+        $baseNode = $this->nodeAccessService->findInWorkspace($documentNode, $baseWorkspaceName);
+        if ($baseNode === null || $this->nodeAccessService->isRemoved($baseNode)) {
             return null;
         }
-        return $this->buildPreviewUri($baseNode->getContextPath(), $controllerContext);
+        return $this->buildPreviewUri(NodeAddress::fromNode($baseNode), $request);
     }
 
     /**
-     * The frontend URI of the page in the reviewed workspace. The format has
-     * to be stated: the GraphQL request is a JSON one, and createNodeUri would
-     * otherwise inherit that format, for which no frontend route resolves.
+     * Neos 9 has no frontend URI for a workspace other than "live", so the
+     * page opens in the backend preview of the reviewed workspace.
      */
-    protected function buildOpenUri(NodeInterface $documentNode, ControllerContext $controllerContext): ?string
+    protected function buildOpenUri(Node $documentNode, ActionRequest $request): ?string
     {
         try {
-            return $this->linkingService->createNodeUri($controllerContext, $documentNode, null, 'html', true);
+            return (string)$this->nodeUriBuilderFactory
+                ->forActionRequest($request->getMainRequest())
+                ->previewUriFor(NodeAddress::fromNode($documentNode));
         } catch (\Throwable $exception) {
-            // A removed page or one outside a site has no frontend URI; the
-            // review still lists its changes.
+            // A page outside a site has no URI; the review still lists its changes.
             return null;
         }
     }
 
     /**
-     * The document a node belongs to, the node itself when it is one.
+     * The page in the Neos UI, which always opens the current user's own
+     * workspace.
      */
-    protected function findClosestDocument(NodeInterface $node): ?NodeInterface
+    protected function buildEditUri(Node $documentNode, ActionRequest $request): ?string
     {
-        $flowQuery = new FlowQuery([$node]);
-        return $flowQuery->closest('[instanceof Neos.Neos:Document]')->get(0);
+        $uriBuilder = new UriBuilder();
+        $uriBuilder->setRequest($request->getMainRequest());
+        try {
+            return $uriBuilder->reset()
+                ->setCreateAbsoluteUri(false)
+                ->setFormat('html')
+                ->uriFor('index', ['node' => NodeAddress::fromNode($documentNode)->toJson()], 'Backend', 'Neos.Neos.Ui');
+        } catch (\Throwable $exception) {
+            return null;
+        }
     }
 
     /**
-     * A review answers what publishing changes, and publishing goes to the
-     * base workspace. So a node is new when the base workspace does not know
-     * it in the node's own dimensions, and moved when it sits elsewhere there.
-     * The core looks both up in "live" without dimension values: in a chained
-     * workspace it calls a page new that the target already has, and it
-     * misses a new translation whose other-language variant is published.
-     *
-     * @return array{isNew: bool, isMoved: bool}
-     */
-    protected function flagsAgainstBaseWorkspace(NodeInterface $node): array
-    {
-        $originalNode = $this->nodeChangeService->getOriginalNode($node);
-        return [
-            'isNew' => $originalNode === null,
-            'isMoved' => $originalNode !== null && $originalNode->getPath() !== $node->getPath(),
-        ];
-    }
-
-    /**
-     * Builds an array of changes for the sites in the given workspace - a port
-     * of the core module controller's computeSiteChanges(). Unlike the core,
-     * "isNew" and "isMoved" refer to the base workspace, see
-     * flagsAgainstBaseWorkspace().
+     * Builds an array of changes for the sites in the given workspace, grouped
+     * by site node name, dimension space point hash and document path below
+     * the site node. Unlike the core, "isNew" and "isMoved" refer to the base
+     * workspace in the node's own dimension space point.
      *
      * @return array<string, array<string, mixed>>
      */
-    public function computeSiteChanges(Workspace $selectedWorkspace): array
+    public function computeSiteChanges(ContentRepository $contentRepository, Workspace $workspace, WorkspaceName $baseWorkspaceName): array
     {
         $siteChanges = [];
-        foreach ($this->publishingService->getUnpublishedNodes($selectedWorkspace) as $node) {
-            /** @var NodeInterface $node */
-            $skipCollectionChanges = $node->getNodeType()->isOfType('Neos.Neos:ContentCollection')
-                && !$node->getNodeType()->isOfType('Neos.Neos:Content');
-            if ($skipCollectionChanges) {
-                continue;
-            }
-            $pathParts = explode('/', $node->getPath());
-            if (count($pathParts) <= 2) {
-                continue;
-            }
-            $siteNodeName = $pathParts[2];
-            $document = $this->findClosestDocument($node);
-            // $document is null for a broken root line, which should not happen
-            // but currently can in some scenarios.
-            if ($document === null) {
+        foreach ($this->findChangedNodesWithChanges($contentRepository, $workspace) as [$node, $change]) {
+            $isCollectionOnly = $this->nodeAccessService->isOfType($node, 'Neos.Neos:ContentCollection')
+                && !$this->nodeAccessService->isOfType($node, 'Neos.Neos:Content');
+            if ($isCollectionOnly) {
                 continue;
             }
 
-            $documentPath = implode('/', array_slice(explode('/', $document->getPath()), 3));
-            // The hash is computed from a sorted copy, which the utility takes
-            // by reference, so the values need a variable of their own.
-            $dimensionValues = $document->getDimensions();
-            $documentDimension = Utility::sortDimensionValueArrayAndReturnDimensionsHash($dimensionValues);
-            $relativePath = str_replace(
-                sprintf(SiteService::SITES_ROOT_PATH . '/%s/%s', $siteNodeName, $documentPath),
-                '',
-                $node->getPath()
-            );
-            if (!isset($siteChanges[$siteNodeName]['siteNode'])) {
-                $siteChanges[$siteNodeName]['siteNode'] = $this->siteRepository->findOneByNodeName($siteNodeName);
+            $document = $this->nodeAccessService->closestDocument($node);
+            $site = $document === null ? null : $this->findSiteNode($document);
+            // A broken root line should not happen, but leaves nothing to group by.
+            if ($document === null || $site === null || $site->name === null) {
+                continue;
             }
-            $siteChanges[$siteNodeName]['documents'][$documentDimension][$documentPath]['documentNode'] = $document;
-            $siteChanges[$siteNodeName]['documents'][$documentDimension][$documentPath]['changes'][$relativePath] = ['node' => $node];
+
+            $siteNodeName = $site->name->value;
+            $sitePath = $this->nodeAccessService->nodePath($site);
+            $documentPath = ltrim(substr($this->nodeAccessService->nodePath($document), strlen($sitePath)), '/');
+            $relativePath = substr($this->nodeAccessService->nodePath($node), strlen($sitePath) + 1 + strlen($documentPath));
+            $dimensionHash = $node->dimensionSpacePoint->hash;
+
+            $siteChanges[$siteNodeName]['documents'][$dimensionHash][$documentPath]['documentNode'] = $document;
+            $siteChanges[$siteNodeName]['documents'][$dimensionHash][$documentPath]['changes'][$relativePath] = [
+                'node' => $node,
+                'recordedMove' => $change->moved,
+            ];
         }
 
         ksort($siteChanges);
         foreach ($siteChanges as $siteKey => $site) {
-            foreach ($site['documents'] as $documentDimension => $documentsPerDimension) {
+            foreach ($site['documents'] as $dimensionHash => $documentsPerDimension) {
                 foreach ($documentsPerDimension as $documentKey => $document) {
-                    $flags = $this->flagsAgainstBaseWorkspace($document['documentNode']);
-                    $siteChanges[$siteKey]['documents'][$documentDimension][$documentKey]['isNew'] = $flags['isNew'];
-                    $siteChanges[$siteKey]['documents'][$documentDimension][$documentKey]['isMoved'] = $flags['isMoved'];
+                    $flags = $this->nodeChangeService->flagsAgainstBaseWorkspace($document['documentNode'], $baseWorkspaceName);
+                    $siteChanges[$siteKey]['documents'][$dimensionHash][$documentKey]['isNew'] = $flags['isNew'];
+                    $siteChanges[$siteKey]['documents'][$dimensionHash][$documentKey]['isMoved'] = $flags['isMoved'];
                     foreach ($document['changes'] as $changeKey => $change) {
-                        $flags = $this->flagsAgainstBaseWorkspace($change['node']);
-                        $siteChanges[$siteKey]['documents'][$documentDimension][$documentKey]['changes'][$changeKey]['isNew'] = $flags['isNew'];
-                        $siteChanges[$siteKey]['documents'][$documentDimension][$documentKey]['changes'][$changeKey]['isMoved'] = $flags['isMoved'];
+                        $flags = $this->nodeChangeService->flagsAgainstBaseWorkspace($change['node'], $baseWorkspaceName);
+                        $siteChanges[$siteKey]['documents'][$dimensionHash][$documentKey]['changes'][$changeKey]['isNew'] = $flags['isNew'];
+                        $siteChanges[$siteKey]['documents'][$dimensionHash][$documentKey]['changes'][$changeKey]['isMoved'] = $flags['isMoved'];
                     }
                 }
-            }
-            foreach ($siteChanges[$siteKey]['documents'] as $key => $document) {
-                ksort($siteChanges[$siteKey]['documents'][$key]);
+                ksort($siteChanges[$siteKey]['documents'][$dimensionHash]);
             }
         }
         return $siteChanges;
+    }
+
+    /**
+     * The nodes with pending changes in the workspace, as the review lists
+     * them.
+     *
+     * @return Node[]
+     */
+    public function findChangedNodes(ContentRepository $contentRepository, Workspace $workspace): array
+    {
+        return array_map(
+            static fn(array $nodeAndChange): Node => $nodeAndChange[0],
+            $this->findChangedNodesWithChanges($contentRepository, $workspace)
+        );
+    }
+
+    /**
+     * Resolves every pending change to the node it concerns, read without
+     * visibility constraints so removed and hidden nodes are found as well.
+     *
+     * @return array<int, array{0: Node, 1: Change}>
+     */
+    protected function findChangedNodesWithChanges(ContentRepository $contentRepository, Workspace $workspace): array
+    {
+        $result = [];
+        $contentGraph = $contentRepository->getContentGraph($workspace->workspaceName);
+        foreach ($this->workspacePublishingService->pendingWorkspaceChanges($contentRepository->id, $workspace->workspaceName) as $change) {
+            if ($change->originDimensionSpacePoint !== null) {
+                $node = $contentGraph
+                    ->getSubgraph($change->originDimensionSpacePoint->toDimensionSpacePoint(), VisibilityConstraints::createEmpty())
+                    ->findNodeById($change->nodeAggregateId);
+            } else {
+                // Changes such as a new node type apply to the whole aggregate;
+                // any of its nodes stands for it, as in the core module.
+                $nodeAggregate = $contentGraph->findNodeAggregateById($change->nodeAggregateId);
+                $occupied = $nodeAggregate?->occupiedDimensionSpacePoints->getPoints() ?? [];
+                $node = $occupied === [] ? null : $contentGraph
+                    ->getSubgraph(reset($occupied)->toDimensionSpacePoint(), VisibilityConstraints::createEmpty())
+                    ->findNodeById($change->nodeAggregateId);
+            }
+            if ($node !== null) {
+                $result[] = [$node, $change];
+            }
+        }
+        return $result;
+    }
+
+    protected function findSiteNode(Node $document): ?Node
+    {
+        foreach (array_merge([$document], $this->nodeAccessService->ancestors($document)) as $node) {
+            if ($this->nodeAccessService->isOfType($node, NodeTypeNameFactory::NAME_SITE)) {
+                return $node;
+            }
+        }
+        return null;
     }
 }

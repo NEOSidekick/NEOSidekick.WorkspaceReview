@@ -10,8 +10,12 @@ namespace NEOSidekick\WorkspaceReview\Domain\Service;
 
 use Doctrine\ORM\EntityNotFoundException;
 use Doctrine\Persistence\Proxy as DoctrineProxy;
-use Neos\ContentRepository\Domain\Model\NodeInterface;
-use Neos\ContentRepository\Domain\Model\NodeType;
+use Neos\ContentRepository\Core\NodeType\NodeType;
+use Neos\ContentRepository\Core\Projection\ContentGraph\Filter\FindReferencesFilter;
+use Neos\ContentRepository\Core\Projection\ContentGraph\Node;
+use Neos\ContentRepository\Core\SharedModel\Node\NodeAddress;
+use Neos\ContentRepository\Core\SharedModel\Node\NodeAggregateId;
+use Neos\ContentRepository\Core\SharedModel\Workspace\WorkspaceName;
 use Neos\Flow\Annotations as Flow;
 use Neos\Flow\ResourceManagement\ResourceManager;
 use Neos\Flow\Persistence\PersistenceManagerInterface;
@@ -20,7 +24,6 @@ use Neos\Media\Domain\Model\ImageInterface;
 use Neos\Media\Domain\Model\ThumbnailConfiguration;
 use Neos\Media\Domain\Repository\AssetRepository;
 use Neos\Media\Domain\Service\AssetService;
-use Neos\Neos\Domain\Service\ContentContextFactory;
 use NEOSidekick\WorkspaceReview\Domain\Diff\RichTextDiffer;
 use NEOSidekick\WorkspaceReview\Domain\Diff\WordDiffer;
 
@@ -29,29 +32,13 @@ use NEOSidekick\WorkspaceReview\Domain\Diff\WordDiffer;
  * own status plus one entry per effect publishing it would have.
  *
  * This is the type-aware replacement for the core controller's
- * renderContentChanges(), together with the protected helpers it calls
- * (getOriginalNode, loadAsset, getPropertyLabel). Entries are produced in the
- * shape of the GraphQL SDL, so no mapping layer sits between this service and
- * the API.
+ * renderContentChanges(). Entries are produced in the shape of the GraphQL
+ * SDL, so no mapping layer sits between this service and the API.
  *
  * @Flow\Scope("singleton")
  */
 class NodeChangeService
 {
-    /**
-     * Editorially relevant Neos system fields which are stored outside the
-     * regular property collection and therefore need explicit comparison.
-     */
-    protected const SYSTEM_FIELD_DEFINITIONS = [
-        '_hiddenBeforeDateTime' => ['getter' => 'getHiddenBeforeDateTime', 'label' => 'system.hiddenBefore'],
-        '_hiddenAfterDateTime' => ['getter' => 'getHiddenAfterDateTime', 'label' => 'system.hiddenAfter'],
-        '_hiddenInIndex' => ['getter' => 'isHiddenInIndex', 'label' => 'system.hiddenInIndex'],
-        '_accessRoles' => ['getter' => 'getAccessRoles', 'label' => 'system.accessRoles'],
-        '_nodeType' => ['getter' => 'getNodeType', 'label' => 'system.nodeType'],
-        '_path' => ['getter' => 'getPath', 'label' => 'system.path'],
-        '_index' => ['getter' => 'getIndex', 'label' => 'system.position'],
-    ];
-
     /**
      * The card's media previews are shown side by side, so a bounding box is
      * enough; the full asset stays one click away behind "uri".
@@ -69,6 +56,12 @@ class NodeChangeService
      * @var PositionService
      */
     protected $positionService;
+
+    /**
+     * @Flow\Inject
+     * @var NodeAccessService
+     */
+    protected $nodeAccessService;
 
     /**
      * @Flow\Inject
@@ -109,54 +102,70 @@ class NodeChangeService
     protected $persistenceManager;
 
     /**
-     * @Flow\Inject
-     * @var ContentContextFactory
-     */
-    protected $contextFactory;
-
-    /**
      * Builds the whole change entry of one node.
      *
+     * @param bool $recordedMove whether the content repository recorded a move of the node in the workspace
      * @param bool $publishable false inside a new page, where the core cannot publish a single node
      * @return array<string, mixed> a NodeChange as the SDL describes it
      */
-    public function buildChange(NodeInterface $node, string $dimensionHash, bool $isNew, bool $isMoved, bool $publishable): array
+    public function buildChange(Node $node, WorkspaceName $baseWorkspaceName, bool $isNew, bool $isMoved, bool $recordedMove, bool $publishable): array
     {
-        $properties = $this->renderContentChanges($node);
-        // A reorder keeps the node path, but is still a move in the rendered page.
+        $originalNode = $this->nodeAccessService->findInWorkspace($node, $baseWorkspaceName);
+        $properties = $this->renderContentChanges($node, $originalNode, $recordedMove);
+        $isRemoved = $this->nodeAccessService->isRemoved($node);
+        // A reorder keeps the parent, but is still a move in the rendered page.
         $isReordered = ($properties['_index']['kind'] ?? null) === 'VALUE';
+        $lastModified = $node->timestamps->lastModified ?? $node->timestamps->created;
 
         return [
-            'id' => $node->getIdentifier() . '-' . $dimensionHash,
-            'identifier' => $node->getIdentifier(),
-            'contextPath' => $node->getContextPath(),
-            'nodePath' => $node->getPath(),
-            'label' => $this->propertyLabelService->cleanLabel((string)$node->getLabel()),
-            'typeLabel' => $this->renderNodeTypeLabel($node->getNodeType()),
+            'id' => $node->aggregateId->value . '-' . $node->dimensionSpacePoint->hash,
+            'identifier' => $node->aggregateId->value,
+            'nodeAddress' => NodeAddress::fromNode($node)->toJson(),
+            'dimensions' => $node->dimensionSpacePoint->hash,
+            'nodePath' => $this->nodeAccessService->nodePath($node),
+            'label' => $this->nodeAccessService->label($node),
+            'typeLabel' => $this->renderNodeTypeLabel($this->nodeAccessService->nodeType($node), $node->nodeTypeName->value),
             'isNew' => $isNew,
-            'isMoved' => $isMoved || (!$isNew && !$node->isRemoved() && $isReordered),
-            'isHidden' => $node->isHidden(),
-            'isRemoved' => $node->isRemoved(),
-            'lastModified' => $this->readLastModified($node),
+            'isMoved' => $isMoved || (!$isNew && !$isRemoved && $isReordered),
+            'isHidden' => $this->nodeAccessService->isHidden($node),
+            'isRemoved' => $isRemoved,
+            'lastModified' => $lastModified->getTimestamp(),
             'publishable' => $publishable,
             'properties' => array_values($properties),
         ];
     }
 
     /**
-     * The legacy NodeInterface has no accessor for the modification time, so
-     * it is read from the node data the review's change signature depends on.
+     * A review answers what publishing changes, and publishing goes to the
+     * base workspace. So a node is new when the base workspace does not know
+     * it in the node's own dimension space point, and moved when it has
+     * another parent there.
+     *
+     * @return array{isNew: bool, isMoved: bool}
      */
-    protected function readLastModified(NodeInterface $node): int
+    public function flagsAgainstBaseWorkspace(Node $node, WorkspaceName $baseWorkspaceName): array
     {
-        $lastModified = $node->getNodeData()->getLastModificationDateTime();
-        return $lastModified === null ? 0 : $lastModified->getTimestamp();
+        $originalNode = $this->nodeAccessService->findInWorkspace($node, $baseWorkspaceName);
+        return [
+            'isNew' => $originalNode === null,
+            'isMoved' => $originalNode !== null && $this->hasOtherParent($originalNode, $node),
+        ];
     }
 
-    protected function renderNodeTypeLabel(NodeType $nodeType): string
+    protected function hasOtherParent(Node $originalNode, Node $changedNode): bool
     {
-        $label = (string)$nodeType->getLabel();
-        return $label === '' ? $nodeType->getName() : $this->propertyLabelService->translateShorthand($label);
+        $originalParent = $this->nodeAccessService->parent($originalNode);
+        $changedParent = $this->nodeAccessService->parent($changedNode);
+        if ($originalParent === null || $changedParent === null) {
+            return $originalParent !== $changedParent;
+        }
+        return !$originalParent->aggregateId->equals($changedParent->aggregateId);
+    }
+
+    protected function renderNodeTypeLabel(?NodeType $nodeType, string $nodeTypeName): string
+    {
+        $label = $nodeType === null ? '' : $nodeType->getLabel();
+        return $label === '' ? $nodeTypeName : $this->propertyLabelService->translateShorthand($label);
     }
 
     /**
@@ -166,28 +175,23 @@ class NodeChangeService
      *
      * @return array<string, array<string, mixed>>
      */
-    public function renderContentChanges(NodeInterface $changedNode): array
+    public function renderContentChanges(Node $changedNode, ?Node $originalNode, bool $recordedMove = false): array
     {
         $contentChanges = [];
-        $originalNode = $this->getOriginalNode($changedNode);
-        $changeNodePropertiesDefaults = $changedNode->getNodeType()->getDefaultValuesForProperties();
+        $nodeType = $this->nodeAccessService->nodeType($changedNode);
+        $changeNodePropertiesDefaults = $nodeType?->getDefaultValuesForProperties() ?? [];
+        $isRemoved = $this->nodeAccessService->isRemoved($changedNode);
         $hasScalarDifference = false;
 
-        $changedProperties = [];
-        foreach ($changedNode->getProperties() as $propertyName => $changedPropertyValue) {
-            $changedProperties[$propertyName] = $changedPropertyValue;
-        }
+        $propertyNames = $this->serializedPropertyNames($changedNode);
         if ($originalNode !== null) {
             // A property that was removed from the node exists on the published
             // version only, and its removal is a change like any other.
-            foreach ($originalNode->getPropertyNames() as $propertyName) {
-                if (!array_key_exists($propertyName, $changedProperties)) {
-                    $changedProperties[$propertyName] = null;
-                }
-            }
+            $propertyNames = array_values(array_unique(array_merge($propertyNames, $this->serializedPropertyNames($originalNode))));
         }
 
-        foreach ($changedProperties as $propertyName => $changedPropertyValue) {
+        foreach ($propertyNames as $propertyName) {
+            $changedPropertyValue = $this->readProperty($changedNode, $propertyName);
             $isDefaultValue = isset($changeNodePropertiesDefaults[$propertyName])
                 && $changedPropertyValue === $changeNodePropertiesDefaults[$propertyName];
             if ($originalNode === null && (empty($changedPropertyValue) || $isDefaultValue)) {
@@ -195,54 +199,52 @@ class NodeChangeService
                 // are empty or still hold their NodeType default.
                 continue;
             }
-            if ($changedNode->isRemoved() && $isDefaultValue) {
+            if ($isRemoved && $isDefaultValue) {
                 // A deleted node is compared against nothing, so listing every
                 // untouched default would bury what was actually deleted.
                 continue;
             }
-            $originalPropertyValue = ($originalNode === null ? null : $originalNode->getProperty($propertyName));
-            if ($changedPropertyValue === $originalPropertyValue && !$changedNode->isRemoved()) {
+            $isStoredEqually = $originalNode !== null
+                && $this->serializedValue($changedNode, $propertyName) === $this->serializedValue($originalNode, $propertyName);
+            if ($isStoredEqually && !$isRemoved) {
                 // On an existing node a property that still holds its default
                 // may well be a real change back from a non-default value, so
                 // equality with the published value is the only valid skip.
                 continue;
             }
-            if (!$this->valueCarriesObjectIdentity($originalPropertyValue) && !$this->valueCarriesObjectIdentity($changedPropertyValue)) {
-                // Only a difference between values that compare by value proves
-                // the stored content really changed.
+            if (!$isStoredEqually) {
                 $hasScalarDifference = true;
             }
-            foreach ($this->renderPropertyChange((string)$propertyName, $originalPropertyValue, $changedPropertyValue, $changedNode) as $index => $entry) {
-                // One property can yield several entries (a text diff plus the
-                // rich-text findings), so each of them needs its own key.
-                $suffix = $entry['kind'] === 'NOTE' ? '#note' : ($index === 0 ? '' : '#rt' . $index);
-                if ($index > 0) {
-                    // All entries describe the same field; repeating its name
-                    // would read as several changed fields instead of one.
-                    $entry['label'] = '';
-                }
-                $contentChanges[$propertyName . $suffix] = $entry;
+            $originalPropertyValue = $originalNode === null ? null : $this->readProperty($originalNode, $propertyName);
+            foreach ($this->renderPropertyChange($propertyName, $originalPropertyValue, $changedPropertyValue, $changedNode) as $index => $entry) {
+                $this->addEntry($contentChanges, $propertyName, $index, $entry);
             }
         }
 
-        if ($originalNode !== null && $originalNode->isHidden() !== $changedNode->isHidden()) {
+        foreach ($this->renderReferenceChanges($changedNode, $originalNode, $isRemoved, $hasScalarDifference) as $referenceName => $entry) {
+            $contentChanges[$referenceName] = $entry;
+        }
+
+        if ($originalNode !== null && $this->nodeAccessService->isHidden($originalNode) !== $this->nodeAccessService->isHidden($changedNode)) {
+            $isHidden = $this->nodeAccessService->isHidden($changedNode);
             $contentChanges['_hidden'] = $this->entry('VISIBILITY', '_hidden', $this->translate('visibility.label'), [
-                'hidden' => $changedNode->isHidden(),
-                'message' => $this->translate($changedNode->isHidden() ? 'visibility.hidden' : 'visibility.shown'),
+                'hidden' => $isHidden,
+                'message' => $this->translate($isHidden ? 'visibility.hidden' : 'visibility.shown'),
             ]);
         }
 
+        $isMoved = false;
         if ($originalNode !== null) {
-            $contentChanges += $this->renderSystemFieldChanges($originalNode, $changedNode);
+            $isMoved = $this->hasOtherParent($originalNode, $changedNode);
+            $contentChanges += $this->renderStructureChanges($originalNode, $changedNode, $isMoved, $recordedMove);
         }
 
         // Guarantee an explanation: a node that is neither removed, new nor
         // moved but has no renderable property change would otherwise appear
-        // in the list without any stated reason. Without a scalar difference
+        // in the list without any stated reason. Without a stored difference
         // the node was edited and reverted, which is worth saying out loud.
         $isNew = $originalNode === null;
-        $isMoved = $originalNode !== null && $originalNode->getPath() !== $changedNode->getPath();
-        if ($contentChanges === [] && !$changedNode->isRemoved() && !$isNew && !$isMoved) {
+        if ($contentChanges === [] && !$isRemoved && !$isNew && !$isMoved) {
             $contentChanges['_note'] = $this->entry('NOTE', '_note', '', [
                 'message' => $this->translate($hasScalarDifference ? 'change.noVisibleChanges' : 'change.identicalToOriginal'),
             ]);
@@ -252,24 +254,60 @@ class NodeChangeService
     }
 
     /**
+     * @param array<string, array<string, mixed>> $contentChanges
+     * @param array<string, mixed> $entry
+     */
+    protected function addEntry(array &$contentChanges, string $propertyName, int $index, array $entry): void
+    {
+        // One property can yield several entries (a text diff plus the
+        // rich-text findings), so each of them needs its own key.
+        $suffix = $entry['kind'] === 'NOTE' ? '#note' : ($index === 0 ? '' : '#rt' . $index);
+        if ($index > 0) {
+            // All entries describe the same field; repeating its name
+            // would read as several changed fields instead of one.
+            $entry['label'] = '';
+        }
+        $contentChanges[$propertyName . $suffix] = $entry;
+    }
+
+    /**
+     * @return string[]
+     */
+    protected function serializedPropertyNames(Node $node): array
+    {
+        return array_map('strval', array_keys(iterator_to_array($node->properties->serialized())));
+    }
+
+    /**
+     * The stored form of a property value, which compares by content even
+     * where the deserialized values are objects rebuilt per request.
+     */
+    protected function serializedValue(Node $node, string $propertyName): ?string
+    {
+        $value = $node->properties->serialized()->getProperty($propertyName);
+        return $value === null ? null : json_encode($value, JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * A property whose stored value cannot be deserialized any more, such as
+     * a deleted asset, is shown with the error instead of failing the review.
+     */
+    protected function readProperty(Node $node, string $propertyName): mixed
+    {
+        try {
+            return $node->getProperty($propertyName);
+        } catch (\Throwable $exception) {
+            return $exception->getMessage();
+        }
+    }
+
+    /**
      * Retrieves the given node's corresponding node in the base workspace,
      * that is the one that would be overwritten by publishing.
      */
-    public function getOriginalNode(NodeInterface $modifiedNode): ?NodeInterface
+    public function getOriginalNode(Node $modifiedNode, WorkspaceName $baseWorkspaceName): ?Node
     {
-        // The reviewed workspace is the one of the context. The node's own
-        // workspace differs for a node the reviewed workspace has not changed,
-        // such as the unchanged page of a changed element: its data still
-        // belongs to a base workspace, whose base would be the wrong reference.
-        $baseWorkspace = $modifiedNode->getContext()->getWorkspace()->getBaseWorkspace();
-        if ($baseWorkspace === null) {
-            return null;
-        }
-        $contextProperties = $modifiedNode->getContext()->getProperties();
-        $contextProperties['workspaceName'] = $baseWorkspace->getName();
-        $contentContext = $this->contextFactory->create($contextProperties);
-
-        return $contentContext->getNodeByIdentifier($modifiedNode->getIdentifier());
+        return $this->nodeAccessService->findInWorkspace($modifiedNode, $baseWorkspaceName);
     }
 
     /**
@@ -301,136 +339,111 @@ class NodeChangeService
     }
 
     /**
-     * The identifiers of the nodes a reference or references value points to,
-     * in their order, or null for any other kind of value.
-     *
-     * @param mixed $value
-     * @return string[]|null
-     */
-    protected function referencedIdentifiers($value): ?array
-    {
-        $identifiers = [];
-        foreach (is_array($value) ? $value : [$value] as $entry) {
-            if (!$entry instanceof NodeInterface) {
-                return null;
-            }
-            $identifiers[] = $entry->getIdentifier();
-        }
-        return $identifiers;
-    }
-
-    /**
-     * @param mixed $value a node or a list of nodes
-     */
-    protected function renderReferenceLabelWithPath($value): string
-    {
-        $labels = [];
-        foreach (is_array($value) ? $value : [$value] as $node) {
-            $labels[] = sprintf('%s (%s)', $this->propertyLabelService->cleanLabel((string)$node->getLabel()), $node->getPath());
-        }
-        return implode(', ', $labels);
-    }
-
-    /**
-     * Tells whether a value compares by identity rather than by content.
-     * Objects are re-instantiated per request and therefore differ even when
-     * they mean the same; reference properties hand out arrays of such objects,
-     * so an array counts as soon as it holds one.
-     *
-     * @param mixed $value
-     */
-    protected function valueCarriesObjectIdentity($value): bool
-    {
-        if (is_object($value)) {
-            return true;
-        }
-        if (!is_array($value)) {
-            return false;
-        }
-        foreach ($value as $entry) {
-            if (is_object($entry)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Compares Neos system fields, which NodeInterface::getProperties() does
-     * not expose, and renders every actual change as a regular review entry.
+     * References are stored apart from the properties in Neos 9. Each
+     * reference of the node type is compared by the ids of its targets, in
+     * their order, and rendered with the targets' labels.
      *
      * @return array<string, array<string, mixed>>
      */
-    protected function renderSystemFieldChanges(NodeInterface $originalNode, NodeInterface $changedNode): array
+    protected function renderReferenceChanges(Node $changedNode, ?Node $originalNode, bool $isRemoved, bool &$hasScalarDifference): array
     {
+        $nodeType = $this->nodeAccessService->nodeType($changedNode);
+        if ($nodeType === null) {
+            return [];
+        }
         $changes = [];
-        foreach (self::SYSTEM_FIELD_DEFINITIONS as $propertyName => $definition) {
-            $getter = $definition['getter'];
-            $originalValue = $originalNode->{$getter}();
-            $changedValue = $changedNode->{$getter}();
-            if ($this->systemFieldValuesAreEqual($originalValue, $changedValue)) {
+        foreach (array_keys($nodeType->getReferences()) as $referenceName) {
+            $referenceName = (string)$referenceName;
+            $changedTargets = $this->referenceTargets($changedNode, $referenceName);
+            $originalTargets = $originalNode === null ? [] : $this->referenceTargets($originalNode, $referenceName);
+            $changedIds = array_map(static fn(Node $target): string => $target->aggregateId->value, $changedTargets);
+            $originalIds = array_map(static fn(Node $target): string => $target->aggregateId->value, $originalTargets);
+            if ($originalNode === null && $changedIds === []) {
                 continue;
             }
-
-            if ($propertyName === '_index') {
-                $positionChange = $this->positionService->renderPositionChange($originalNode, $changedNode);
-                if ($positionChange !== null) {
-                    // The service answers in SDL vocabulary; only the defaults
-                    // of an entry are filled in here.
-                    $changes['_index'] = $this->entry($positionChange['kind'], '_index', $positionChange['label'], $positionChange);
-                }
+            if ($changedIds === $originalIds && !($isRemoved && $changedIds !== [])) {
                 continue;
             }
-
-            if ($originalValue instanceof \DateTimeInterface || $changedValue instanceof \DateTimeInterface) {
-                $changes[$propertyName] = $this->entry('DATETIME', $propertyName, $this->translate($definition['label']), [
-                    'original' => $this->renderDateTime($originalValue),
-                    'changed' => $this->renderDateTime($changedValue),
-                ]);
-                continue;
+            if ($changedIds !== $originalIds) {
+                $hasScalarDifference = true;
             }
-
-            $changes[$propertyName] = $this->entry('VALUE', $propertyName, $this->translate($definition['label']), [
-                'original' => $this->renderSystemFieldValue($originalValue),
-                'changed' => $this->renderSystemFieldValue($changedValue),
+            $originalLabel = $this->renderReferenceLabel($originalTargets, false);
+            $changedLabel = $isRemoved ? $this->translate('value.empty') : $this->renderReferenceLabel($changedTargets, false);
+            if ($originalLabel === $changedLabel) {
+                // Other nodes of the same name: the paths tell them apart,
+                // so the entry never claims "Contact -> Contact".
+                $originalLabel = $this->renderReferenceLabel($originalTargets, true);
+                $changedLabel = $this->renderReferenceLabel($changedTargets, true);
+            }
+            $changes[$referenceName] = $this->entry('VALUE', $referenceName, $this->propertyLabelService->getPropertyLabel($referenceName, $nodeType), [
+                'original' => $originalLabel,
+                'changed' => $changedLabel,
             ]);
         }
         return $changes;
     }
 
     /**
-     * @param mixed $originalValue
-     * @param mixed $changedValue
+     * @return Node[]
      */
-    protected function systemFieldValuesAreEqual($originalValue, $changedValue): bool
+    protected function referenceTargets(Node $node, string $referenceName): array
     {
-        if ($originalValue instanceof \DateTimeInterface && $changedValue instanceof \DateTimeInterface) {
-            return $originalValue->getTimestamp() === $changedValue->getTimestamp();
+        $targets = [];
+        $references = $this->nodeAccessService->subgraphOf($node)->findReferences(
+            $node->aggregateId,
+            FindReferencesFilter::create(referenceName: $referenceName)
+        );
+        foreach ($references as $reference) {
+            $targets[] = $reference->node;
         }
-        if ($originalValue instanceof NodeType && $changedValue instanceof NodeType) {
-            return $originalValue->getName() === $changedValue->getName();
-        }
-        return $originalValue === $changedValue;
+        return $targets;
     }
 
     /**
-     * @param mixed $value
+     * @param Node[] $targets
      */
-    protected function renderSystemFieldValue($value): string
+    protected function renderReferenceLabel(array $targets, bool $withPath): string
     {
-        if ($value instanceof NodeType) {
-            return $this->renderNodeTypeLabel($value);
-        }
-        if ($value === null || $value === '' || $value === []) {
+        if ($targets === []) {
             return $this->translate('value.empty');
         }
-        if (is_bool($value)) {
-            return $this->translate($value ? 'value.yes' : 'value.no');
+        $labels = [];
+        foreach ($targets as $target) {
+            $label = $this->nodeAccessService->label($target);
+            $labels[] = $withPath ? sprintf('%s (%s)', $label, $this->nodeAccessService->nodePath($target)) : $label;
         }
-        if (is_array($value)) {
-            return implode(', ', array_map([$this, 'renderSystemFieldValue'], $value));
+        return implode(', ', $labels);
+    }
+
+    /**
+     * Compares what Neos 9 keeps outside the properties: the node type, the
+     * parent and the place among the siblings.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    protected function renderStructureChanges(Node $originalNode, Node $changedNode, bool $isMoved, bool $recordedMove): array
+    {
+        $changes = [];
+        if (!$originalNode->nodeTypeName->equals($changedNode->nodeTypeName)) {
+            $changes['_nodeType'] = $this->entry('VALUE', '_nodeType', $this->translate('system.nodeType'), [
+                'original' => $this->renderNodeTypeLabel($this->nodeAccessService->nodeType($originalNode), $originalNode->nodeTypeName->value),
+                'changed' => $this->renderNodeTypeLabel($this->nodeAccessService->nodeType($changedNode), $changedNode->nodeTypeName->value),
+            ]);
         }
-        return $this->propertyLabelService->cleanLabel((string)$value);
+        if ($isMoved) {
+            $changes['_path'] = $this->entry('VALUE', '_path', $this->translate('system.path'), [
+                'original' => $this->nodeAccessService->nodePath($originalNode),
+                'changed' => $this->nodeAccessService->nodePath($changedNode),
+            ]);
+            return $changes;
+        }
+        $positionChange = $this->positionService->renderPositionChange($originalNode, $changedNode, $recordedMove);
+        if ($positionChange !== null) {
+            // The service answers in SDL vocabulary; only the defaults
+            // of an entry are filled in here.
+            $changes['_index'] = $this->entry($positionChange['kind'], '_index', $positionChange['label'], $positionChange);
+        }
+        return $changes;
     }
 
     /**
@@ -452,11 +465,11 @@ class NodeChangeService
      * @param mixed $changedValue
      * @return array<int, array<string, mixed>>
      */
-    protected function renderPropertyChange(string $propertyName, $originalValue, $changedValue, NodeInterface $changedNode): array
+    protected function renderPropertyChange(string $propertyName, $originalValue, $changedValue, Node $changedNode): array
     {
-        $propertyLabel = $this->propertyLabelService->getPropertyLabel($propertyName, $changedNode);
-        $isRemoved = $changedNode->isRemoved();
-
+        $nodeType = $this->nodeAccessService->nodeType($changedNode);
+        $propertyLabel = $this->propertyLabelService->getPropertyLabel($propertyName, $nodeType);
+        $isRemoved = $this->nodeAccessService->isRemoved($changedNode);
         if (
             $this->isAssetList($originalValue) && $this->isAssetList($changedValue)
             && (!empty($originalValue) || !empty($changedValue))
@@ -512,28 +525,18 @@ class NodeChangeService
 
         // Values with a select/toggle editor, booleans, arrays (references,
         // multi-selects) and remaining objects render as before/after labels.
-        $editorValues = $this->propertyLabelService->getEditorValues($propertyName, $changedNode);
+        $editorValues = $this->propertyLabelService->getEditorValues($propertyName, $nodeType);
         $isTextual = (is_string($originalValue) || $originalValue === null) && (is_string($changedValue) || $changedValue === null);
         if ($editorValues !== null || !$isTextual) {
-            $originalLabel = $this->propertyLabelService->renderValueLabel($originalValue, $propertyName, $changedNode);
+            $originalLabel = $this->propertyLabelService->renderValueLabel($originalValue, $propertyName, $nodeType);
             $changedLabel = $isRemoved
                 ? $this->translate('value.empty')
-                : $this->propertyLabelService->renderValueLabel($changedValue, $propertyName, $changedNode);
+                : $this->propertyLabelService->renderValueLabel($changedValue, $propertyName, $nodeType);
             if ($originalLabel === $changedLabel) {
                 if ((is_scalar($originalValue) || $originalValue === null) && (is_scalar($changedValue) || $changedValue === null)) {
                     // Scalars compare by value, so equal labels over different
                     // values mean a real but invisible change.
                     return $this->renderTechnicalOnlyNote($propertyName, $propertyLabel, $originalValue, $changedValue, $isRemoved);
-                }
-                $originalReferences = $this->referencedIdentifiers($originalValue);
-                $changedReferences = $this->referencedIdentifiers($changedValue);
-                if (!$isRemoved && $originalReferences !== null && $changedReferences !== null && $originalReferences !== $changedReferences) {
-                    // Other nodes of the same name: the paths tell them apart,
-                    // so the entry never claims "Contact -> Contact".
-                    return [$this->entry('VALUE', $propertyName, $propertyLabel, [
-                        'original' => $this->renderReferenceLabelWithPath($originalValue),
-                        'changed' => $this->renderReferenceLabelWithPath($changedValue),
-                    ])];
                 }
                 // Objects and arrays are rebuilt per request and differ by
                 // identity, so an entry here would be a false positive.
@@ -664,7 +667,7 @@ class NodeChangeService
      * @param array<string, mixed> $finding
      * @return array<string, mixed>
      */
-    protected function renderRichTextFinding(array $finding, string $propertyName, string $propertyLabel, NodeInterface $changedNode): array
+    protected function renderRichTextFinding(array $finding, string $propertyName, string $propertyLabel, Node $changedNode): array
     {
         return match ($finding['kind']) {
             'linkTarget' => $this->renderLinkTargetChange($finding, $propertyName, $propertyLabel, $changedNode),
@@ -702,7 +705,7 @@ class NodeChangeService
      * @param array<string, mixed> $finding
      * @return array<string, mixed>
      */
-    protected function renderLinkTargetChange(array $finding, string $propertyName, string $propertyLabel, NodeInterface $changedNode): array
+    protected function renderLinkTargetChange(array $finding, string $propertyName, string $propertyLabel, Node $changedNode): array
     {
         $original = $this->renderLinkTargetLabel($finding['original'], $changedNode);
         $changed = $this->renderLinkTargetLabel($finding['changed'], $changedNode);
@@ -723,13 +726,12 @@ class NodeChangeService
      * point at. Anything that cannot be resolved keeps its raw href: an opaque
      * target still beats a name we do not have.
      */
-    protected function renderLinkTargetLabel(string $href, NodeInterface $changedNode): string
+    protected function renderLinkTargetLabel(string $href, Node $changedNode): string
     {
         try {
             if (preg_match('#^node://([^/?\#]+)#', $href, $matches) === 1) {
-                $context = $changedNode->getContext();
-                $node = $context === null ? null : $context->getNodeByIdentifier($matches[1]);
-                return $node === null ? $href : $this->orRawHref($this->propertyLabelService->cleanLabel($node->getLabel()), $href);
+                $node = $this->nodeAccessService->subgraphOf($changedNode)->findNodeById(NodeAggregateId::fromString($matches[1]));
+                return $node === null ? $href : $this->orRawHref($this->nodeAccessService->label($node), $href);
             }
             if (preg_match('#^asset://([^/?\#]+)#', $href, $matches) === 1) {
                 return $this->renderAssetTargetLabel($matches[1], $href);

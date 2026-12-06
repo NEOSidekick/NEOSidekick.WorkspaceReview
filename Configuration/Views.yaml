@@ -1,0 +1,13 @@
+# The workspace list of Neos.Workspace.Ui renders with these Fusion paths
+# plus this package's override of its review button. Only the heaviest
+# matching entry applies, so the core paths are repeated here; the
+# parentRequest condition outweighs the core's own entry.
+- requestFilter: 'isPackage("Neos.Workspace.Ui") && isController("Workspace") && parentRequest.isPackage("Neos.Neos")'
+  viewObjectName: 'Neos\Fusion\View\FusionView'
+  options:
+    fusionPathPatterns:
+      - 'resource://Neos.Neos/Private/Fusion'
+      - 'resource://Neos.Fusion/Private/Fusion'
+      - 'resource://Neos.Fusion.Form/Private/Fusion'
+      - 'resource://Neos.Workspace.Ui/Private/Fusion'
+      - 'resource://NEOSidekick.WorkspaceReview/Private/WorkspaceUiFusion'
