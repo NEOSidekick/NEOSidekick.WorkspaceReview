@@ -399,6 +399,39 @@
             <trans-unit id="actions.scopeDiscard" xml:space="preserve">
                 <source>Publishing transfers the affected changes to the base workspace. Discarding removes them from this workspace and restores the base version; newly created elements are removed.</source>
             </trans-unit>
+            <trans-unit id="review.headingOnSite" xml:space="preserve">
+                <source>Review changes on Neos site {0}</source>
+            </trans-unit>
+            <trans-unit id="review.headingOnSubtree" xml:space="preserve">
+                <source>Review changes on {0} and its subpages</source>
+            </trans-unit>
+            <trans-unit id="filter.siteSelect" xml:space="preserve">
+                <source>Neos site</source>
+            </trans-unit>
+            <trans-unit id="filter.allSites" xml:space="preserve">
+                <source>All Neos sites ({0} changes)</source>
+            </trans-unit>
+            <trans-unit id="filter.subtreeOption" xml:space="preserve">
+                <source>Subtree: {0}</source>
+            </trans-unit>
+            <trans-unit id="filter.onlyThis" xml:space="preserve">
+                <source>Only this</source>
+            </trans-unit>
+            <trans-unit id="filter.onlyThisHelp" xml:space="preserve">
+                <source>Show only the changes on this page and its subpages</source>
+            </trans-unit>
+            <trans-unit id="filter.showAllShort" xml:space="preserve">
+                <source>Show all</source>
+            </trans-unit>
+            <trans-unit id="filter.showAllPages" xml:space="preserve">
+                <source>Show all changed pages</source>
+            </trans-unit>
+            <trans-unit id="filter.chip" xml:space="preserve">
+                <source>Only: {0}</source>
+            </trans-unit>
+            <trans-unit id="filter.noChangesInSubtree" xml:space="preserve">
+                <source>There are no unpublished changes on {0} or its subpages.</source>
+            </trans-unit>
         </body>
     </file>
 </xliff>

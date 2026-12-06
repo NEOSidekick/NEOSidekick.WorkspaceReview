@@ -16,6 +16,8 @@ export const DISCARD_FORM_ID = 'discardReviewNodes';
 export const POST_HELPER_FORM_ID = 'postHelper';
 export const NODES_FIELD_NAME = 'moduleArguments[nodes][]';
 export const ACTION_FIELD_NAME = 'moduleArguments[action]';
+/** The module argument of the subtree filter, in the URL and in the posted forms. */
+export const SUBTREE_ARGUMENT = 'moduleArguments[subtree]';
 
 /**
  * The statuses in legend order, with the translation ids the whole module

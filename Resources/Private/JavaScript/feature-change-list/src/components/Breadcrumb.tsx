@@ -5,8 +5,11 @@ import type { NodeRef } from '@neosidekick/workspace-review-core';
 
 import styles from './PageSection.module.css';
 
-/** The path of a page as node labels with their node type icons. */
-export function Breadcrumb({ nodes }: { nodes: NodeRef[] }) {
+/**
+ * The path of a page as node labels with their node type icons. With a site
+ * name the site part shows it, followed by the homepage title.
+ */
+export function Breadcrumb({ nodes, siteName }: { nodes: NodeRef[]; siteName?: string }) {
     if (!nodes.length) return null;
     return (
         <span>
@@ -18,7 +21,14 @@ export function Breadcrumb({ nodes }: { nodes: NodeRef[] }) {
                         </span>
                     )}
                     <NodeTypeIcon icon={node.icon} />
-                    {node.label}
+                    {index === 0 && siteName ? (
+                        <>
+                            <span className={styles.siteName}>{siteName}</span>
+                            <span className={styles.homepageTitle}>{node.label}</span>
+                        </>
+                    ) : (
+                        node.label
+                    )}
                 </span>
             ))}
         </span>

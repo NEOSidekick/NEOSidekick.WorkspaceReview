@@ -10,11 +10,13 @@ import {
     faExternalLinkAlt,
     faEye,
     faEyeSlash,
+    faFilter,
     faInfoCircle,
     faListUl,
     faLongArrowAltRight,
     faPencilAlt,
     faQuestionCircle,
+    faTimes,
     faTrashAlt,
 } from '@fortawesome/free-solid-svg-icons';
 
@@ -37,11 +39,13 @@ export function loadIconLibrary(): void {
         faExternalLinkAlt,
         faEye,
         faEyeSlash,
+        faFilter,
         faInfoCircle,
         faListUl,
         faLongArrowAltRight,
         faPencilAlt,
         faQuestionCircle,
-        faTrashAlt
+        faTimes,
+        faTrashAlt,
     );
 }

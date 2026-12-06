@@ -10,6 +10,8 @@ export interface TreeRow {
     page: ChangedPage | null;
     /** Index into the ordered list of changed pages; -1 for an unchanged ancestor. */
     pageIndex: number;
+    /** The name of the Neos site the row belongs to. */
+    siteName: string;
 }
 
 /**
@@ -17,12 +19,28 @@ export interface TreeRow {
  * server produced them, numbering the changed pages as the review stream shows
  * them. Both lists must stay in step: keyboard navigation and the current-page
  * tracking address pages by that index.
+ *
+ * The server lists a site root only when it has changes of its own. With
+ * `withSiteRoots` an unchanged one is added from the breadcrumb, so every
+ * Neos site starts with a row that names it and can filter by it.
  */
-export function collectTreeRows(workspace: Workspace | null | undefined): TreeRow[] {
+export function collectTreeRows(workspace: Workspace | null | undefined, withSiteRoots = false): TreeRow[] {
     const rows: TreeRow[] = [];
     let pageIndex = 0;
     (workspace?.sites ?? []).forEach((site) => {
         site.dimensions.forEach((dimension) => {
+            const siteRoot = dimension.pages.find((entry) => entry.page)?.page?.breadcrumb[0];
+            if (withSiteRoots && siteRoot && dimension.pages[0]?.depth !== 0) {
+                rows.push({
+                    key: `${site.name}-${dimension.hash}-${siteRoot.identifier}-root`,
+                    node: siteRoot,
+                    depth: 0,
+                    hasChildren: true,
+                    page: null,
+                    pageIndex: -1,
+                    siteName: site.name,
+                });
+            }
             dimension.pages.forEach((entry, entryIndex) => {
                 rows.push({
                     key: `${site.name}-${dimension.hash}-${entry.node.identifier}-${entryIndex}`,
@@ -31,11 +49,53 @@ export function collectTreeRows(workspace: Workspace | null | undefined): TreeRo
                     hasChildren: entry.hasChildren,
                     page: entry.page,
                     pageIndex: entry.page ? pageIndex++ : -1,
+                    siteName: site.name,
                 });
             });
         });
     });
     return rows;
+}
+
+/** The number of Neos sites with changes; the subtree filter is offered from two on. */
+export function countChangedSites(rows: TreeRow[]): number {
+    return new Set(rows.filter((row) => row.page).map((row) => row.siteName)).size;
+}
+
+/** A Neos site of the review, as the site dropdown offers it. */
+export interface SiteRoot {
+    nodePath: string;
+    siteName: string;
+    /** The changed elements of the Neos site, over all its dimensions. */
+    changeCount: number;
+}
+
+/** The Neos sites with changes, once each, in review order. */
+export function collectSiteRoots(rows: TreeRow[]): SiteRoot[] {
+    const roots = new Map<string, string>();
+    rows.forEach((row) => {
+        if (row.depth === 0 && !roots.has(row.node.nodePath)) roots.set(row.node.nodePath, row.siteName);
+    });
+    return [...roots].map(([nodePath, siteName]) => {
+        const filter = { nodePath, dimensions: null };
+        const pages = rows.flatMap((row) => (row.page && matchesSubtree(row.page, filter) ? [row.page] : []));
+        return { nodePath, siteName, changeCount: countChangedNodes(pages) };
+    });
+}
+
+/**
+ * The name of a filter as the chip and the site dropdown show it: the Neos
+ * site name, followed by the labels of the pages down to the filtered one.
+ * A path the review does not list is shown as it is.
+ */
+export function subtreeLabel(rows: TreeRow[], nodePath: string, siteNames: boolean): string {
+    const index = rows.findIndex((row) => row.node.nodePath === nodePath);
+    if (index === -1) return nodePath;
+    const chain = [rows[index]];
+    for (let i = index - 1; i >= 0 && chain[0].depth > 0; i--) {
+        if (rows[i].depth < chain[0].depth) chain.unshift(rows[i]);
+    }
+    return chain.map((row) => (siteNames && row.depth === 0 ? row.siteName : row.node.label)).join(' › ');
 }
 
 /**
@@ -89,31 +149,57 @@ export function parseDocumentFilters(raw: string | null | undefined): DocumentFi
     });
 }
 
-export function matchesDocument(
-    page: { nodePath: string; changes: Pick<NodeChange, 'contextPath'>[] },
-    filter: DocumentFilter,
-): boolean {
-    if (page.nodePath !== filter.nodePath) return false;
+type FilterablePage = { nodePath: string; changes: Pick<NodeChange, 'contextPath'>[] };
+
+function matchesDimensions(page: FilterablePage, filter: DocumentFilter): boolean {
     if (filter.dimensions === null) return true;
     const sample = page.changes[0]?.contextPath;
     return sample !== undefined && dimensionsOf(sample) === filter.dimensions;
 }
 
+export function matchesDocument(page: FilterablePage, filter: DocumentFilter): boolean {
+    return page.nodePath === filter.nodePath && matchesDimensions(page, filter);
+}
+
+/** The filtered document itself or one of its descendants. */
+export function matchesSubtree(page: FilterablePage, filter: DocumentFilter): boolean {
+    const isInside = page.nodePath === filter.nodePath || page.nodePath.startsWith(filter.nodePath + '/');
+    return isInside && matchesDimensions(page, filter);
+}
+
+/** What narrows the review: the "document"/"documents" arguments and the "subtree" argument. */
+export interface ReviewFilter {
+    documents: DocumentFilter[];
+    subtree: DocumentFilter | null;
+}
+
+export function isNarrowed(filter: ReviewFilter): boolean {
+    return filter.documents.length > 0 || filter.subtree !== null;
+}
+
+/** A page must match one of the documents, if any are given, and the subtree, if one is given. */
+export function matchesReviewFilter(page: FilterablePage, filter: ReviewFilter): boolean {
+    return (
+        (!filter.documents.length || filter.documents.some((document) => matchesDocument(page, document))) &&
+        (filter.subtree === null || matchesSubtree(page, filter.subtree))
+    );
+}
+
 /**
- * The rows of the pages matching any of the filters with the ancestors that
- * lead to them, numbered anew and kept in tree order. An ancestor that has
- * changes of its own is listed like an unchanged one, because its changes are
- * not part of the narrowed review - unless a filter matches it too, which
- * lists it as a page before its descendants.
+ * The rows of the pages matching the filter with the ancestors that lead to
+ * them, numbered anew and kept in tree order. An ancestor that has changes of
+ * its own is listed like an unchanged one, because its changes are not part
+ * of the narrowed review - unless the filter matches it too, which lists it as
+ * a page before its descendants.
  */
-export function filterTreeRows(rows: TreeRow[], filters: DocumentFilter[]): TreeRow[] {
+export function filterTreeRows(rows: TreeRow[], filter: ReviewFilter): TreeRow[] {
     const result: TreeRow[] = [];
     const ancestors: TreeRow[] = [];
     let pageIndex = 0;
     rows.forEach((row) => {
         while (ancestors.length && ancestors[ancestors.length - 1].depth >= row.depth) ancestors.pop();
         const { page } = row;
-        if (page && filters.some((filter) => matchesDocument(page, filter))) {
+        if (page && matchesReviewFilter(page, filter)) {
             ancestors.forEach((ancestor) => {
                 if (!result.some((listed) => listed.key === ancestor.key)) {
                     result.push({ ...ancestor, page: null, pageIndex: -1 });

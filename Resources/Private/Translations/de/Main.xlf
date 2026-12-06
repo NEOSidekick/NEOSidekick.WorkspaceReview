@@ -534,6 +534,50 @@
                 <source>Publishing transfers the affected changes to the base workspace. Discarding removes them from this workspace and restores the base version; newly created elements are removed.</source>
                 <target>Veröffentlichen überträgt die betroffenen Änderungen in den Basis-Arbeitsbereich. Verwerfen entfernt sie aus diesem Arbeitsbereich und stellt den Basisstand wieder her; neu erstellte Elemente werden entfernt.</target>
             </trans-unit>
+            <trans-unit id="review.headingOnSite" xml:space="preserve">
+                <source>Review changes on Neos site {0}</source>
+                <target>Änderungen auf der Neos-Site {0} prüfen</target>
+            </trans-unit>
+            <trans-unit id="review.headingOnSubtree" xml:space="preserve">
+                <source>Review changes on {0} and its subpages</source>
+                <target>Änderungen auf {0} und den Unterseiten prüfen</target>
+            </trans-unit>
+            <trans-unit id="filter.siteSelect" xml:space="preserve">
+                <source>Neos site</source>
+                <target>Neos-Site</target>
+            </trans-unit>
+            <trans-unit id="filter.allSites" xml:space="preserve">
+                <source>All Neos sites ({0} changes)</source>
+                <target>Alle Neos-Sites ({0} Änderungen)</target>
+            </trans-unit>
+            <trans-unit id="filter.subtreeOption" xml:space="preserve">
+                <source>Subtree: {0}</source>
+                <target>Teilbaum: {0}</target>
+            </trans-unit>
+            <trans-unit id="filter.onlyThis" xml:space="preserve">
+                <source>Only this</source>
+                <target>Nur diese</target>
+            </trans-unit>
+            <trans-unit id="filter.onlyThisHelp" xml:space="preserve">
+                <source>Show only the changes on this page and its subpages</source>
+                <target>Nur die Änderungen auf dieser Seite und ihren Unterseiten zeigen</target>
+            </trans-unit>
+            <trans-unit id="filter.showAllShort" xml:space="preserve">
+                <source>Show all</source>
+                <target>Alle zeigen</target>
+            </trans-unit>
+            <trans-unit id="filter.showAllPages" xml:space="preserve">
+                <source>Show all changed pages</source>
+                <target>Alle geänderten Seiten zeigen</target>
+            </trans-unit>
+            <trans-unit id="filter.chip" xml:space="preserve">
+                <source>Only: {0}</source>
+                <target>Nur: {0}</target>
+            </trans-unit>
+            <trans-unit id="filter.noChangesInSubtree" xml:space="preserve">
+                <source>There are no unpublished changes on {0} or its subpages.</source>
+                <target>Auf {0} und den Unterseiten gibt es keine unveröffentlichten Änderungen.</target>
+            </trans-unit>
         </body>
     </file>
 </xliff>

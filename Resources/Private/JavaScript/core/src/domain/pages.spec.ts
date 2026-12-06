@@ -4,28 +4,32 @@ import { describe, it } from 'node:test';
 import {
     appendQueryArgument,
     clampPageIndex,
+    collectSiteRoots,
     collectTreeRows,
     countChangedNodes,
+    countChangedSites,
     filterTreeRows,
     matchesDocument,
+    matchesReviewFilter,
     moduleIndexUri,
     pageContextPath,
     parseDocumentFilter,
     parseDocumentFilters,
+    subtreeLabel,
 } from './pages';
-import type { TreeRow } from './pages';
+import type { DocumentFilter, TreeRow } from './pages';
 import type { Workspace } from '../types';
 
-function node(identifier: string) {
-    return { identifier, label: identifier, icon: 'fas fa-file', dimensionLabel: null, isHidden: false };
+function node(identifier: string, nodePath = `/sites/example/${identifier}`) {
+    return { identifier, nodePath, label: identifier, icon: 'fas fa-file', dimensionLabel: null, isHidden: false };
 }
 
 function page(id: string, nodePath: string, changeCount: number) {
     return {
         id,
-        node: node(id),
+        node: node(id, nodePath),
         nodePath,
-        breadcrumb: [],
+        breadcrumb: [node('example', '/sites/example')],
         isNew: false,
         isMoved: false,
         isRemoved: false,
@@ -63,7 +67,7 @@ const workspace: Workspace = {
                     hash: 'de',
                     label: 'Deutsch',
                     pages: [
-                        { node: node('root'), depth: 0, hasChildren: true, page: null },
+                        { node: node('root', '/sites/example'), depth: 0, hasChildren: true, page: null },
                         { node: node('a'), depth: 1, hasChildren: false, page: page('a-de', '/sites/example/a', 2) },
                     ],
                 },
@@ -123,27 +127,38 @@ describe('document filter', () => {
         );
     });
 
-    const row = (key: string, depth: number, changedPage: TreeRow['page'], pageIndex: number): TreeRow => ({
+    const row = (
+        key: string,
+        depth: number,
+        changedPage: TreeRow['page'],
+        pageIndex: number,
+        nodePath?: string,
+    ): TreeRow => ({
         key,
-        node: node(key),
+        node: node(key, nodePath ?? changedPage?.nodePath),
         depth,
         hasChildren: true,
         page: changedPage,
         pageIndex,
+        siteName: 'Example',
     });
     const rows = [
-        row('root', 0, null, -1),
+        row('root', 0, null, -1, '/sites/example'),
         row('blog', 1, page('blog', '/sites/example/blog', 1), 0),
         row('post', 2, page('post', '/sites/example/blog/post', 1), 1),
         row('other', 1, page('other', '/sites/example/other', 1), 2),
-        row('team', 1, null, -1),
+        row('team', 1, null, -1, '/sites/example/team'),
         row('jobs', 2, page('jobs', '/sites/example/team/jobs', 1), 3),
     ];
+    const byDocuments = (documents: (DocumentFilter | null)[]) => ({
+        documents: documents as DocumentFilter[],
+        subtree: null,
+    });
     const summary = (filtered: TreeRow[]) =>
         filtered.map((entry) => [entry.key, entry.page?.id ?? null, entry.pageIndex]);
 
     it('keeps the matching page with its ancestors and numbers it anew', () => {
-        const filtered = filterTreeRows(rows, [parseDocumentFilter('/sites/example/blog/post')!]);
+        const filtered = filterTreeRows(rows, byDocuments([parseDocumentFilter('/sites/example/blog/post')]));
         deepStrictEqual(summary(filtered), [
             ['root', null, -1],
             // A changed ancestor is listed without its own changes.
@@ -155,8 +170,10 @@ describe('document filter', () => {
     it('keeps every page matching one of several filters in tree order', () => {
         const filtered = filterTreeRows(
             rows,
-            ['/sites/example/team/jobs', '/sites/example/blog/post', '/sites/example/missing'].map((value) =>
-                parseDocumentFilter(value)!,
+            byDocuments(
+                ['/sites/example/team/jobs', '/sites/example/blog/post', '/sites/example/missing'].map(
+                    parseDocumentFilter,
+                ),
             ),
         );
         deepStrictEqual(summary(filtered), [
@@ -169,15 +186,56 @@ describe('document filter', () => {
     });
 
     it('lists a matching ancestor once, as a page with its own changes', () => {
-        const filtered = filterTreeRows(rows, [
-            parseDocumentFilter('/sites/example/blog/post')!,
-            parseDocumentFilter('/sites/example/blog')!,
-        ]);
+        const filtered = filterTreeRows(
+            rows,
+            byDocuments([parseDocumentFilter('/sites/example/blog/post'), parseDocumentFilter('/sites/example/blog')]),
+        );
         deepStrictEqual(summary(filtered), [
             ['root', null, -1],
             ['blog', 'blog', 0],
             ['post', 'post', 1],
         ]);
+    });
+
+    it('keeps a subtree: the document and its descendants, not its namesakes', () => {
+        const withNamesake = [...rows, row('blogroll', 1, page('blogroll', '/sites/example/blogroll', 1), 4)];
+        const filtered = filterTreeRows(withNamesake, {
+            documents: [],
+            subtree: parseDocumentFilter('/sites/example/blog'),
+        });
+        deepStrictEqual(summary(filtered), [
+            ['root', null, -1],
+            ['blog', 'blog', 0],
+            ['post', 'post', 1],
+        ]);
+    });
+
+    it('lists a page only when it matches the documents and the subtree', () => {
+        const filter = {
+            documents: [parseDocumentFilter('/sites/example/blog/post')!, parseDocumentFilter('/sites/example/other')!],
+            subtree: parseDocumentFilter('/sites/example/blog'),
+        };
+        deepStrictEqual(summary(filterTreeRows(rows, filter)), [
+            ['root', null, -1],
+            ['blog', null, -1],
+            ['post', 'post', 0],
+        ]);
+        strictEqual(matchesReviewFilter(page('other', '/sites/example/other', 1), filter), false);
+    });
+
+    it('pins a subtree to one dimension combination with a context path', () => {
+        const subtree = parseDocumentFilter('/sites/example/blog@user-admin;language=en');
+        strictEqual(
+            matchesReviewFilter(page('post', '/sites/example/blog/post', 1), { documents: [], subtree }),
+            false,
+        );
+    });
+
+    it('names a subtree by its Neos site and the pages down to it', () => {
+        strictEqual(subtreeLabel(rows, '/sites/example/team/jobs', true), 'Example › team › jobs');
+        strictEqual(subtreeLabel(rows, '/sites/example/team/jobs', false), 'root › team › jobs');
+        strictEqual(subtreeLabel(rows, '/sites/example', true), 'Example');
+        strictEqual(subtreeLabel(rows, '/sites/elsewhere', true), '/sites/elsewhere');
     });
 });
 
@@ -207,6 +265,60 @@ describe('page order helpers', () => {
             rows.filter((row) => row.page !== null).map((row) => row.page?.id),
             ['a-de', 'a-en'],
         );
+    });
+
+    it('adds an unchanged site root from the breadcrumb when asked to', () => {
+        const rows = collectTreeRows(workspace, true);
+        deepStrictEqual(
+            rows.map((row) => [row.node.nodePath, row.depth, row.pageIndex]),
+            [
+                ['/sites/example', 0, -1],
+                ['/sites/example/a', 1, 0],
+                // The English group starts below the site, so its root is added.
+                ['/sites/example', 0, -1],
+                ['/sites/example/a', 1, 1],
+            ],
+        );
+        strictEqual(collectTreeRows(workspace).length, 3);
+    });
+
+    it('counts the Neos sites with changes and offers each once', () => {
+        const rows = collectTreeRows(
+            {
+                ...workspace,
+                sites: [
+                    ...workspace.sites,
+                    {
+                        name: 'second',
+                        dimensions: [
+                            {
+                                hash: 'de',
+                                label: 'Deutsch',
+                                pages: [
+                                    {
+                                        node: node('b', '/sites/second/b'),
+                                        depth: 1,
+                                        hasChildren: false,
+                                        page: {
+                                            ...page('b', '/sites/second/b', 3),
+                                            breadcrumb: [node('second', '/sites/second')],
+                                        },
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+            true,
+        );
+        strictEqual(countChangedSites(rows), 2);
+        strictEqual(countChangedSites(collectTreeRows(workspace)), 1);
+        deepStrictEqual(collectSiteRoots(rows), [
+            // Both dimension variants of the fixture share their context paths.
+            { nodePath: '/sites/example', siteName: 'example', changeCount: 2 },
+            { nodePath: '/sites/second', siteName: 'second', changeCount: 3 },
+        ]);
     });
 
     it('survives an empty workspace', () => {
