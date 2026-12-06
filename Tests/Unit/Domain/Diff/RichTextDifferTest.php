@@ -6,13 +6,13 @@ namespace NEOSidekick\WorkspaceReview\Tests\Unit\Domain\Diff;
 
 use NEOSidekick\WorkspaceReview\Domain\Diff\RichTextDiffer;
 use Neos\Flow\Tests\UnitTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
 
 class RichTextDifferTest extends UnitTestCase
 {
-    /**
-     * @test
-     * @dataProvider markupChanges
-     */
+    #[Test]
+    #[DataProvider('markupChanges')]
     public function compareReportsMarkupChanges(string $original, string $changed, array $expectedFindings): void
     {
         $differ = new RichTextDiffer();
@@ -364,10 +364,8 @@ class RichTextDifferTest extends UnitTestCase
         ];
     }
 
-    /**
-     * @test
-     * @dataProvider invisibleDifferences
-     */
+    #[Test]
+    #[DataProvider('invisibleDifferences')]
     public function compareIgnoresDifferencesWithoutMarkupMeaning(string $original, string $changed): void
     {
         $differ = new RichTextDiffer();

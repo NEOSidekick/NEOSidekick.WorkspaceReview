@@ -11,6 +11,7 @@ use GraphQL\Executor\ExecutionResult;
 use Neos\Flow\Log\ThrowableStorageInterface;
 use Neos\Flow\Tests\UnitTestCase;
 use NEOSidekick\WorkspaceReview\GraphQL\Transform\ErrorTransform;
+use PHPUnit\Framework\Attributes\Test;
 
 class ErrorTransformTest extends UnitTestCase
 {
@@ -31,9 +32,8 @@ class ErrorTransformTest extends UnitTestCase
      * A denied read is the expected answer to opening someone else's
      * workspace, not an incident: it reaches the client as it is and writes
      * no exception file.
-     *
-     * @test
      */
+    #[Test]
     public function aClientSafeErrorPassesThroughUnloggedAndUnchanged(): void
     {
         $throwableStorage = $this->createMock(ThrowableStorageInterface::class);
@@ -48,9 +48,8 @@ class ErrorTransformTest extends UnitTestCase
     /**
      * Anything else is a real failure: it is logged, and the client is told
      * that something went wrong but not what.
-     *
-     * @test
      */
+    #[Test]
     public function anUnexpectedThrowableIsLoggedAndAnsweredGenerically(): void
     {
         $throwableStorage = $this->createMock(ThrowableStorageInterface::class);
@@ -66,9 +65,8 @@ class ErrorTransformTest extends UnitTestCase
     /**
      * A validation error carries no previous throwable and is meant for the
      * client already.
-     *
-     * @test
      */
+    #[Test]
     public function aPlainGraphQlErrorIsLeftAlone(): void
     {
         $throwableStorage = $this->createMock(ThrowableStorageInterface::class);

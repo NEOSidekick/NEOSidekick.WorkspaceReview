@@ -7,12 +7,14 @@ namespace NEOSidekick\WorkspaceReview\Tests\Unit\Controller;
 use GraphQL\Error\Error;
 use GraphQL\Error\FormattedError;
 use GraphQL\Executor\ExecutionResult;
+use Neos\Flow\Mvc\ActionRequest;
 use Neos\Flow\Mvc\ActionResponse;
 use Neos\Flow\Mvc\Controller\ControllerContext;
 use Neos\Flow\Tests\UnitTestCase;
 use NEOSidekick\WorkspaceReview\Controller\GraphQLController;
 use NEOSidekick\WorkspaceReview\GraphQL\Resolver\Type\QueryResolver;
 use NEOSidekick\WorkspaceReview\GraphQL\Transform\ErrorTransform;
+use PHPUnit\Framework\Attributes\Test;
 
 class GraphQLControllerTest extends UnitTestCase
 {
@@ -26,7 +28,7 @@ class GraphQLControllerTest extends UnitTestCase
         class_exists(\GraphQL\Type\Definition\Type::class);
     }
 
-    /** @test */
+    #[Test]
     public function theRealSchemaResolvesWorkspaceVariablesAndNestedArrayFields(): void
     {
         $resolver = $this->createMock(QueryResolver::class);
@@ -48,7 +50,7 @@ class GraphQLControllerTest extends UnitTestCase
         ]]], $result);
     }
 
-    /** @test */
+    #[Test]
     public function mutationsAreRejectedWithoutCallingTheResolver(): void
     {
         $resolver = $this->createMock(QueryResolver::class);
@@ -61,9 +63,10 @@ class GraphQLControllerTest extends UnitTestCase
 
     private function createController(QueryResolver $resolver): GraphQLController
     {
-        return new class ($resolver, $this->createMock(ControllerContext::class)) extends GraphQLController {
-            public function __construct(QueryResolver $resolver, ControllerContext $context)
+        return new class ($resolver, $this->createMock(ControllerContext::class), $this->createMock(ActionRequest::class)) extends GraphQLController {
+            public function __construct(QueryResolver $resolver, ControllerContext $context, ActionRequest $request)
             {
+                $this->request = $request;
                 $this->queryResolver = $resolver;
                 $this->errorTransform = new ErrorTransform();
                 $this->controllerContext = $context;

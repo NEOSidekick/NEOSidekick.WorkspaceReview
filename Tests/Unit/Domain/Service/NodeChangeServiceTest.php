@@ -4,113 +4,101 @@ declare(strict_types=1);
 
 namespace NEOSidekick\WorkspaceReview\Tests\Unit\Domain\Service;
 
-use Neos\ContentRepository\Domain\Model\ArrayPropertyCollection;
-use Neos\ContentRepository\Domain\Model\NodeData;
-use Neos\ContentRepository\Domain\Model\NodeInterface;
-use Neos\ContentRepository\Domain\Model\NodeType;
-use Neos\ContentRepository\Domain\Model\Workspace;
-use Neos\ContentRepository\Domain\Service\Context;
-use Neos\ContentRepository\Domain\Service\ContextFactoryInterface;
-use Neos\Flow\Tests\UnitTestCase;
+require_once __DIR__ . '/../../CreatesNodes.php';
+
+use Neos\ContentRepository\Core\NodeType\NodeType;
+use Neos\ContentRepository\Core\Projection\ContentGraph\ContentSubgraphInterface;
+use Neos\ContentRepository\Core\Projection\ContentGraph\Filter\FindReferencesFilter;
+use Neos\ContentRepository\Core\Projection\ContentGraph\Node;
+use Neos\ContentRepository\Core\Projection\ContentGraph\Reference;
+use Neos\ContentRepository\Core\Projection\ContentGraph\References;
+use Neos\ContentRepository\Core\SharedModel\Node\NodeAggregateId;
+use Neos\ContentRepository\Core\SharedModel\Node\ReferenceName;
+use Neos\ContentRepository\Core\SharedModel\Workspace\WorkspaceName;
 use Neos\Flow\Persistence\PersistenceManagerInterface;
 use Neos\Flow\ResourceManagement\PersistentResource;
+use Neos\Flow\Tests\UnitTestCase;
 use Neos\Media\Domain\Model\Image;
 use NEOSidekick\WorkspaceReview\Domain\Diff\RichTextDiffer;
 use NEOSidekick\WorkspaceReview\Domain\Diff\WordDiffer;
+use NEOSidekick\WorkspaceReview\Domain\Service\NodeAccessService;
 use NEOSidekick\WorkspaceReview\Domain\Service\NodeChangeService;
 use NEOSidekick\WorkspaceReview\Domain\Service\PositionService;
 use NEOSidekick\WorkspaceReview\Domain\Service\PropertyLabelService;
+use NEOSidekick\WorkspaceReview\Tests\Unit\CreatesNodes;
+use NEOSidekick\WorkspaceReview\Tests\Unit\StoredValue;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
 
 class NodeChangeServiceTest extends UnitTestCase
 {
-    /** @test */
-    public function renderContentChangesIncludesAllChangedNeosSystemFields(): void
+    use CreatesNodes;
+
+    /** @var array<string, NodeType> */
+    private array $nodeTypes = [];
+
+    /** @var \WeakMap<Node, Node> */
+    private \WeakMap $parents;
+
+    /** @var \WeakMap<Node, string> */
+    private \WeakMap $paths;
+
+    /** @var \WeakMap<Node, array<string, Node[]>> children per parent, keyed by "documents" or "content" */
+    private \WeakMap $children;
+
+    /** @var array<string, string> labels per node aggregate id */
+    private array $labels = [];
+
+    /** @var \WeakMap<Node, array<string, Node[]>> */
+    private \WeakMap $references;
+
+    /** @var array<string, Node> nodes a link can point at, per node aggregate id */
+    private array $linkTargets = [];
+
+    protected function setUp(): void
     {
-        $originalNodeType = $this->createMock(NodeType::class);
-        $originalNodeType->method('getName')->willReturn('Vendor.Site:Original');
-
-        $changedNodeType = $this->createMock(NodeType::class);
-        $changedNodeType->method('getName')->willReturn('Vendor.Site:Changed');
-        $changedNodeType->method('getDefaultValuesForProperties')->willReturn([]);
-
-        $originalNode = $this->createMock(NodeInterface::class);
-        $originalNode->method('getNodeType')->willReturn($originalNodeType);
-        $originalNode->method('getPropertyNames')->willReturn([]);
-        $originalNode->method('isHidden')->willReturn(false);
-        $originalNode->method('getHiddenBeforeDateTime')->willReturn(null);
-        $originalNode->method('getHiddenAfterDateTime')->willReturn(new \DateTimeImmutable('2026-09-10 08:00:00'));
-        $originalNode->method('isHiddenInIndex')->willReturn(false);
-        $originalNode->method('getAccessRoles')->willReturn([]);
-        $originalNode->method('getPath')->willReturn('/sites/example/original');
-        $originalNode->method('getIndex')->willReturn(100);
-
-        $changedNode = $this->createMock(NodeInterface::class);
-        $changedNode->method('getProperties')->willReturn(new ArrayPropertyCollection([]));
-        $changedNode->method('getNodeType')->willReturn($changedNodeType);
-        $changedNode->method('isHidden')->willReturn(true);
-        $changedNode->method('getHiddenBeforeDateTime')->willReturn(new \DateTimeImmutable('2026-09-01 08:00:00'));
-        $changedNode->method('getHiddenAfterDateTime')->willReturn(new \DateTimeImmutable('2026-09-20 08:00:00'));
-        $changedNode->method('isHiddenInIndex')->willReturn(true);
-        $changedNode->method('getAccessRoles')->willReturn(['Vendor.Site:Members']);
-        $changedNode->method('getPath')->willReturn('/sites/example/changed');
-        $changedNode->method('getIndex')->willReturn(200);
-        $changedNode->method('isRemoved')->willReturn(false);
-
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
-
-        self::assertSame(
-            [
-                '_hidden',
-                '_hiddenBeforeDateTime',
-                '_hiddenAfterDateTime',
-                '_hiddenInIndex',
-                '_accessRoles',
-                '_nodeType',
-                '_path',
-                '_index',
-            ],
-            array_keys($changes)
-        );
-        self::assertSame('VISIBILITY', $changes['_hidden']['kind']);
-        self::assertSame('DATETIME', $changes['_hiddenBeforeDateTime']['kind']);
-        self::assertSame(
-            (new \DateTimeImmutable('2026-09-20 08:00:00'))->format(\DateTimeInterface::ATOM),
-            $changes['_hiddenAfterDateTime']['changed']
-        );
-        self::assertSame('VALUE', $changes['_hiddenInIndex']['kind']);
-        self::assertSame('VALUE', $changes['_accessRoles']['kind']);
-        self::assertSame('VALUE', $changes['_nodeType']['kind']);
-        self::assertSame('VALUE', $changes['_path']['kind']);
-        // Without a reachable parent the position falls back to the raw index.
-        self::assertSame(
-            ['VALUE', '_index', 'system.position', '100', '200'],
-            $this->summarize($changes['_index'])
-        );
+        $this->parents = new \WeakMap();
+        $this->paths = new \WeakMap();
+        $this->references = new \WeakMap();
+        $this->children = new \WeakMap();
+        $this->createNodeType('Vendor.Site:Text');
     }
 
-    /** @test */
+    #[Test]
+    public function renderContentChangesIncludesEveryChangedSystemField(): void
+    {
+        $this->createNodeType('Vendor.Site:Original');
+        $this->createNodeType('Vendor.Site:Changed');
+        $originalNode = $this->createNode([], 'Vendor.Site:Original', parent: $this->createParent('example', ['moved']));
+        $changedNode = $this->createNode([], 'Vendor.Site:Changed', hidden: true, parent: $this->createParent('other', ['moved']), path: '/sites/example/other/moved');
+
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode);
+
+        self::assertSame(['_hidden', '_nodeType', '_path'], array_keys($changes));
+        self::assertSame('VISIBILITY', $changes['_hidden']['kind']);
+        self::assertTrue($changes['_hidden']['hidden']);
+        self::assertSame('visibility.hidden', $changes['_hidden']['message']);
+        self::assertSame(['VALUE', '_nodeType', 'system.nodeType', 'Vendor.Site:Original', 'Vendor.Site:Changed'], $this->summarize($changes['_nodeType']));
+        self::assertSame(['VALUE', '_path', 'system.path', '/sites/example/moved', '/sites/example/other/moved'], $this->summarize($changes['_path']));
+    }
+
+    #[Test]
     public function renderContentChangesReportsAPropertyChangedBackToItsNodeTypeDefault(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Element', [
-            'spaceBelow' => [
-                'ui' => [
-                    'label' => 'Space below',
-                    'inspector' => [
-                        'editorOptions' => [
-                            'values' => [
-                                'normal' => ['label' => 'Normal'],
-                                'big' => ['label' => 'Big'],
-                            ],
-                        ],
-                    ],
-                ],
+        $this->createNodeType('Vendor.Site:Element', ['properties' => ['spaceBelow' => [
+            'defaultValue' => 'normal',
+            'ui' => [
+                'label' => 'Space below',
+                'inspector' => ['editorOptions' => ['values' => [
+                    'normal' => ['label' => 'Normal'],
+                    'big' => ['label' => 'Big'],
+                ]]],
             ],
-        ], ['spaceBelow' => 'normal']);
+        ]]]);
+        $originalNode = $this->createNode(['spaceBelow' => 'big'], 'Vendor.Site:Element');
+        $changedNode = $this->createNode(['spaceBelow' => 'normal'], 'Vendor.Site:Element');
 
-        $originalNode = $this->createNode($nodeType, ['spaceBelow' => 'big']);
-        $changedNode = $this->createNode($nodeType, ['spaceBelow' => 'normal']);
-
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode);
 
         self::assertSame(
             ['VALUE', 'spaceBelow', 'Space below', 'Big', 'Normal'],
@@ -118,29 +106,27 @@ class NodeChangeServiceTest extends UnitTestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesSkipsDefaultAndEmptyPropertiesOfANewNode(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Element', [], ['spaceBelow' => 'normal']);
-        $changedNode = $this->createNode($nodeType, ['spaceBelow' => 'normal', 'title' => '']);
+        $this->createNodeType('Vendor.Site:Element', ['properties' => ['spaceBelow' => ['defaultValue' => 'normal']]]);
+        $changedNode = $this->createNode(['spaceBelow' => 'normal', 'title' => ''], 'Vendor.Site:Element');
 
-        self::assertSame([], $this->createService(null)->renderContentChanges($changedNode));
+        self::assertSame([], $this->createService(null)->renderContentChanges($changedNode, null));
     }
 
     /**
      * The visual compare puts the diff in place of the text on the rendered
      * page, so it gets the complete wording while the card stays collapsed.
-     *
-     * @test
      */
+    #[Test]
     public function renderContentChangesKeepsAnUncollapsedDiffForTheVisualCompare(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
         $words = implode(' ', array_map(static fn(int $i): string => 'Wort' . $i, range(1, 40)));
-        $originalNode = $this->createNode($nodeType, ['text' => '<p>Alt ' . $words . '</p>']);
-        $changedNode = $this->createNode($nodeType, ['text' => '<p>Neu ' . $words . '</p>']);
+        $originalNode = $this->createNode(['text' => '<p>Alt ' . $words . '</p>']);
+        $changedNode = $this->createNode(['text' => '<p>Neu ' . $words . '</p>']);
 
-        $change = $this->createService($originalNode)->renderContentChanges($changedNode)['text'];
+        $change = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode)['text'];
 
         self::assertSame('TEXT', $change['kind']);
         self::assertStringContainsString(WordDiffer::ELLIPSIS_CLASS, $change['diffHtml']);
@@ -149,14 +135,13 @@ class NodeChangeServiceTest extends UnitTestCase
         self::assertSame('Neu ' . $words, $change['changedText']);
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesReportsALinkTargetTheTextDiffCannotSee(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $originalNode = $this->createNode($nodeType, ['text' => '<p>Mehr auf <a href="http://neos.eu">neos.eu</a></p>']);
-        $changedNode = $this->createNode($nodeType, ['text' => '<p>Mehr auf <a href="https://neos.eu">neos.eu</a></p>']);
+        $originalNode = $this->createNode(['text' => '<p>Mehr auf <a href="http://neos.eu">neos.eu</a></p>']);
+        $changedNode = $this->createNode(['text' => '<p>Mehr auf <a href="https://neos.eu">neos.eu</a></p>']);
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode);
 
         self::assertSame(
             ['LINK', 'text', 'Text', 'http://neos.eu', 'https://neos.eu'],
@@ -165,14 +150,13 @@ class NodeChangeServiceTest extends UnitTestCase
         self::assertSame('link.detail(neos.eu)', $changes['text']['detail']);
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesKeepsTheTextDiffNextToItsRichTextFindings(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $originalNode = $this->createNode($nodeType, ['text' => '<p>Mehr auf <a href="http://neos.eu">neos.eu</a> lesen</p>']);
-        $changedNode = $this->createNode($nodeType, ['text' => '<p>Mehr auf <a href="https://neos.eu">neos.eu</a> nachlesen</p>']);
+        $originalNode = $this->createNode(['text' => '<p>Mehr auf <a href="http://neos.eu">neos.eu</a> lesen</p>']);
+        $changedNode = $this->createNode(['text' => '<p>Mehr auf <a href="https://neos.eu">neos.eu</a> nachlesen</p>']);
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode);
 
         self::assertSame(['text', 'text#rt1'], array_keys($changes));
         self::assertSame('TEXT', $changes['text']['kind']);
@@ -184,14 +168,13 @@ class NodeChangeServiceTest extends UnitTestCase
         self::assertSame('text', $changes['text#rt1']['property']);
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesNamesWhereALinkOpensInsteadOfTheRawKeyword(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $originalNode = $this->createNode($nodeType, ['text' => '<p>Mehr auf <a href="https://neos.eu">neos.eu</a></p>']);
-        $changedNode = $this->createNode($nodeType, ['text' => '<p>Mehr auf <a href="https://neos.eu" target="_blank">neos.eu</a></p>']);
+        $originalNode = $this->createNode(['text' => '<p>Mehr auf <a href="https://neos.eu">neos.eu</a></p>']);
+        $changedNode = $this->createNode(['text' => '<p>Mehr auf <a href="https://neos.eu" target="_blank">neos.eu</a></p>']);
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode);
 
         self::assertSame(
             ['LINK', 'text', 'Text', 'link.target.sameTab', 'link.target.newTab'],
@@ -200,44 +183,29 @@ class NodeChangeServiceTest extends UnitTestCase
         self::assertSame('link.detailAttribute(neos.eu, link.attribute.target)', $changes['text']['detail']);
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesResolvesAnInternalLinkTargetToThePageTitle(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $context = $this->createMock(Context::class);
-        $context->method('getNodeByIdentifier')->willReturnCallback(
-            fn($identifier) => $identifier === 'c0ffee' ? $this->createLabelledNode('Kontakt &amp; Anfahrt') : null
-        );
-        $originalNode = $this->createNode($nodeType, ['text' => '<p><a href="node://deadbeef">Mehr</a></p>']);
-        $changedNode = $this->createNode(
-            $nodeType,
-            ['text' => '<p><a href="node://c0ffee">Mehr</a></p>'],
-            context: $context
-        );
+        $this->linkTargets['c0ffee'] = $this->createLabelledNode('c0ffee', 'Kontakt & Anfahrt');
+        $originalNode = $this->createNode(['text' => '<p><a href="node://deadbeef">Mehr</a></p>']);
+        $changedNode = $this->createNode(['text' => '<p><a href="node://c0ffee">Mehr</a></p>']);
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode);
 
-        // A target the context cannot resolve keeps its raw href.
+        // A target the subgraph cannot find keeps its raw href.
         self::assertSame('node://deadbeef', $changes['text']['original'] ?? null);
         self::assertSame('Kontakt & Anfahrt', $changes['text']['changed'] ?? null);
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesShowsTheRawTargetsOfTwoPagesWithTheSameTitle(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $context = $this->createMock(Context::class);
-        $context->method('getNodeByIdentifier')->willReturnCallback(
-            fn($identifier) => $this->createLabelledNode('Kontakt')
-        );
-        $originalNode = $this->createNode($nodeType, ['text' => '<p><a href="node://deadbeef">Mehr</a></p>']);
-        $changedNode = $this->createNode(
-            $nodeType,
-            ['text' => '<p><a href="node://c0ffee">Mehr</a></p>'],
-            context: $context
-        );
+        $this->linkTargets['deadbeef'] = $this->createLabelledNode('deadbeef', 'Kontakt');
+        $this->linkTargets['c0ffee'] = $this->createLabelledNode('c0ffee', 'Kontakt');
+        $originalNode = $this->createNode(['text' => '<p><a href="node://deadbeef">Mehr</a></p>']);
+        $changedNode = $this->createNode(['text' => '<p><a href="node://c0ffee">Mehr</a></p>']);
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode);
 
         // Two equal labels would read as "Kontakt → Kontakt" and hide that the
         // link points at a different page now.
@@ -245,14 +213,13 @@ class NodeChangeServiceTest extends UnitTestCase
         self::assertSame('node://c0ffee', $changes['text']['changed'] ?? null);
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesKeepsALinkTargetItCannotResolve(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $originalNode = $this->createNode($nodeType, ['text' => '<p><a href="asset://deadbeef">Prospekt</a></p>']);
-        $changedNode = $this->createNode($nodeType, ['text' => '<p><a href="asset://c0ffee">Prospekt</a></p>']);
+        $originalNode = $this->createNode(['text' => '<p><a href="asset://deadbeef">Prospekt</a></p>']);
+        $changedNode = $this->createNode(['text' => '<p><a href="asset://c0ffee">Prospekt</a></p>']);
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode);
 
         // Without an asset repository the lookup fails; the review must still
         // answer, showing the raw targets.
@@ -260,14 +227,13 @@ class NodeChangeServiceTest extends UnitTestCase
         self::assertSame('asset://c0ffee', $changes['text']['changed'] ?? null);
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesNamesTheFieldOfAnInvisibleTextChange(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $originalNode = $this->createNode($nodeType, ['text' => '<p>Hallo</p>']);
-        $changedNode = $this->createNode($nodeType, ['text' => '<p >Hallo</p>']);
+        $originalNode = $this->createNode(['text' => '<p>Hallo</p>']);
+        $changedNode = $this->createNode(['text' => '<p >Hallo</p>']);
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode);
 
         self::assertSame('NOTE', $changes['text#note']['kind'] ?? null);
         self::assertSame('Text', $changes['text#note']['label'] ?? null);
@@ -275,29 +241,26 @@ class NodeChangeServiceTest extends UnitTestCase
         self::assertSame('change.technicalOnlyHelp', $changes['text#note']['help'] ?? null);
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesStatesThatAnEditedNodeMatchesTheOriginalAgain(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $properties = ['text' => '<p>Hallo Welt</p>'];
-        $originalNode = $this->createNode($nodeType, $properties);
-        $changedNode = $this->createNode($nodeType, $properties);
+        $originalNode = $this->createNode(['text' => '<p>Hallo Welt</p>']);
+        $changedNode = $this->createNode(['text' => '<p>Hallo Welt</p>']);
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode);
 
         self::assertSame(['_note'], array_keys($changes));
         self::assertSame('change.identicalToOriginal', $changes['_note']['message']);
         self::assertSame('', $changes['_note']['label']);
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesTreatsARebuiltDateTimeAsNoChangeAtAll(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $originalNode = $this->createNode($nodeType, ['publishDate' => new \DateTimeImmutable('2026-09-01 08:00:00')]);
-        $changedNode = $this->createNode($nodeType, ['publishDate' => new \DateTimeImmutable('2026-09-01 08:00:00')]);
+        $originalNode = $this->createNode(['publishDate' => new \DateTimeImmutable('2026-09-01 08:00:00')]);
+        $changedNode = $this->createNode(['publishDate' => new \DateTimeImmutable('2026-09-01 08:00:00')]);
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode);
 
         // The two instances differ by identity only, which is no reason to
         // claim the node was changed and reverted.
@@ -305,14 +268,45 @@ class NodeChangeServiceTest extends UnitTestCase
         self::assertSame('change.identicalToOriginal', $changes['_note']['message']);
     }
 
-    /** @test */
+    #[Test]
+    public function renderContentChangesShowsAChangedDateTimeAsBeforeAndAfter(): void
+    {
+        $originalNode = $this->createNode(['publishDate' => new \DateTimeImmutable('2026-09-01 08:00:00')]);
+        $changedNode = $this->createNode(['publishDate' => new \DateTimeImmutable('2026-09-20 08:00:00')]);
+
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode);
+
+        self::assertSame(
+            [
+                'DATETIME', 'publishDate', 'Publish date',
+                (new \DateTimeImmutable('2026-09-01 08:00:00'))->format(\DateTimeInterface::ATOM),
+                (new \DateTimeImmutable('2026-09-20 08:00:00'))->format(\DateTimeInterface::ATOM),
+            ],
+            $this->summarize($changes['publishDate'] ?? [])
+        );
+    }
+
+    #[Test]
+    public function renderContentChangesShowsAReplacedImageAsMediaOnBothSides(): void
+    {
+        $originalNode = $this->createNode(['image' => $this->createImage('a', 'old.jpg', 'Altes Bild')]);
+        $changedNode = $this->createNode(['image' => $this->createImage('b', 'new.jpg', '')]);
+
+        $change = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode)['image'];
+
+        self::assertSame('IMAGE', $change['kind']);
+        self::assertSame(['Altes Bild', 'old.jpg'], [$change['originalMedia']['label'], $change['originalMedia']['filename']]);
+        // An image without a title is known to editors by its file name.
+        self::assertSame(['new.jpg', 'new.jpg'], [$change['changedMedia']['label'], $change['changedMedia']['filename']]);
+    }
+
+    #[Test]
     public function renderContentChangesShowsAMovedNodeAsAPositionAmongItsSiblings(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $originalNode = $this->createNode($nodeType, [], 100, $this->createParent('/sites/example', ['first', 'moved', 'third']));
-        $changedNode = $this->createNode($nodeType, [], 250, $this->createParent('/sites/example', ['moved', 'first', 'third']));
+        $originalNode = $this->createNode([], parent: $this->createParent('example', ['first', 'moved', 'third']));
+        $changedNode = $this->createNode([], parent: $this->createParent('example', ['moved', 'first', 'third']));
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode, true);
 
         self::assertSame(
             ['VALUE', '_index', 'system.position', 'position.ordinalOfTotal(2, 3)', 'position.ordinalOfTotal(1, 3)'],
@@ -320,48 +314,45 @@ class NodeChangeServiceTest extends UnitTestCase
         );
     }
 
-    /** @test */
-    public function renderContentChangesCallsARenumberedSortingIndexAnInternalChange(): void
+    #[Test]
+    public function renderContentChangesCallsARecordedMoveThatKeptThePlaceAnInternalChange(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $originalNode = $this->createNode($nodeType, [], 100, $this->createParent('/sites/example', ['first', 'moved', 'third']));
-        $changedNode = $this->createNode($nodeType, [], 150, $this->createParent('/sites/example', ['first', 'moved', 'third']));
+        $originalNode = $this->createNode([], parent: $this->createParent('example', ['first', 'moved', 'third']));
+        $changedNode = $this->createNode([], parent: $this->createParent('example', ['first', 'moved', 'third']));
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode, true);
 
         self::assertSame('NOTE', $changes['_index']['kind'] ?? null);
         self::assertSame('system.position', $changes['_index']['label'] ?? null);
         self::assertSame('position.internalOnly', $changes['_index']['message'] ?? null);
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesLeavesThePositionOutWhenTheNodeChangedItsParent(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $originalNode = $this->createNode($nodeType, [], 100, $this->createParent('/sites/example', ['first', 'moved']), '/sites/example/moved');
-        $changedNode = $this->createNode($nodeType, [], 250, $this->createParent('/sites/other', ['moved']), '/sites/other/moved');
+        $originalNode = $this->createNode([], parent: $this->createParent('example', ['first', 'moved']));
+        $changedNode = $this->createNode([], parent: $this->createParent('other', ['moved']), path: '/sites/example/other/moved');
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode, true);
 
         // An ordinal within another list would suggest a reordering that never
         // happened; the changed path already states the move.
         self::assertSame(['_path'], array_keys($changes));
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesNamesTheFormattingOfAReformattedPassage(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $originalNode = $this->createNode($nodeType, [
+        $originalNode = $this->createNode([
             'text' => '<p>Hallo schöne Welt</p>',
             'heading' => '<p>Titel</p>',
         ]);
-        $changedNode = $this->createNode($nodeType, [
+        $changedNode = $this->createNode([
             'text' => '<p>Hallo <strong>schöne</strong> Welt</p>',
             'heading' => '<h2>Titel</h2>',
         ]);
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode);
 
         self::assertSame(
             ['FORMATTING', 'text', 'Text', 'value.formatNone', 'format.bold'],
@@ -374,18 +365,17 @@ class NodeChangeServiceTest extends UnitTestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesReportsOnlyTheFormattingWhenAWordBeforeACommaBecameBold(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $originalNode = $this->createNode($nodeType, [
+        $originalNode = $this->createNode([
             'text' => '<p>Der Einlass beginnt jeweils um 18 Uhr, der Eintritt ist frei.</p>',
         ]);
-        $changedNode = $this->createNode($nodeType, [
+        $changedNode = $this->createNode([
             'text' => '<p>Der Einlass beginnt jeweils um <strong>18 Uhr</strong>, der Eintritt ist frei.</p>',
         ]);
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode);
 
         // Removing the inline tag must not leave a space behind, which would
         // let the word diff claim "Uhr," was rewritten as "Uhr ,".
@@ -393,14 +383,13 @@ class NodeChangeServiceTest extends UnitTestCase
         self::assertSame('formatting.detail(18 Uhr,)', $changes['text']['detail']);
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesShowsTheTextOfARemovedNodeAsDeleted(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $originalNode = $this->createNode($nodeType, ['text' => '<p>Wird gelöscht</p>']);
-        $changedNode = $this->createNode($nodeType, ['text' => '<p>Wird gelöscht</p>'], isRemoved: true);
+        $originalNode = $this->createNode(['text' => '<p>Wird gelöscht</p>']);
+        $changedNode = $this->createNode(['text' => '<p>Wird gelöscht</p>'], removed: true);
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode);
 
         self::assertSame(['text'], array_keys($changes));
         self::assertSame('TEXT', $changes['text']['kind']);
@@ -410,14 +399,13 @@ class NodeChangeServiceTest extends UnitTestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesLabelsEveryEditedRunForScreenReaders(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $originalNode = $this->createNode($nodeType, ['text' => '<p>Der Vorverkauf startet am 15. September.</p>']);
-        $changedNode = $this->createNode($nodeType, ['text' => '<p>Der Vorverkauf startet am 1. September.</p>']);
+        $originalNode = $this->createNode(['text' => '<p>Der Vorverkauf startet am 15. September.</p>']);
+        $changedNode = $this->createNode(['text' => '<p>Der Vorverkauf startet am 1. September.</p>']);
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode);
 
         // The markers carry no visible text of their own: the hidden label is
         // what tells a screen reader user which run was removed and which one
@@ -431,56 +419,52 @@ class NodeChangeServiceTest extends UnitTestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesSaysNothingTechnicalAboutANodeCreatedAndDeletedAtOnce(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $changedNode = $this->createNode($nodeType, ['text' => '<p>Wird gelöscht</p>'], isRemoved: true);
+        $changedNode = $this->createNode(['text' => '<p>Wird gelöscht</p>'], removed: true);
 
         // There is no published version this content could differ from; the
         // "deleted" badge is the whole story.
-        self::assertSame([], $this->createService(null)->renderContentChanges($changedNode));
+        self::assertSame([], $this->createService(null)->renderContentChanges($changedNode, null));
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesSkipsUntouchedDefaultsOfARemovedNode(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Element', [], ['spaceBelow' => 'normal']);
-        $originalNode = $this->createNode($nodeType, ['spaceBelow' => 'normal']);
-        $changedNode = $this->createNode($nodeType, ['spaceBelow' => 'normal'], isRemoved: true);
+        $this->createNodeType('Vendor.Site:Element', ['properties' => ['spaceBelow' => ['defaultValue' => 'normal']]]);
+        $originalNode = $this->createNode(['spaceBelow' => 'normal'], 'Vendor.Site:Element');
+        $changedNode = $this->createNode(['spaceBelow' => 'normal'], 'Vendor.Site:Element', removed: true);
 
-        self::assertSame([], $this->createService($originalNode)->renderContentChanges($changedNode));
+        self::assertSame([], $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode));
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesSaysNothingAboutAValueThatWasNeverSet(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $originalNode = $this->createNode($nodeType, ['title' => null, 'text' => '<p>Hallo</p>']);
-        $changedNode = $this->createNode($nodeType, ['title' => '', 'text' => '<p>Hallo Welt</p>']);
+        $originalNode = $this->createNode(['title' => null, 'text' => '<p>Hallo</p>']);
+        $changedNode = $this->createNode(['title' => '', 'text' => '<p>Hallo Welt</p>']);
 
         // "not set" and "empty" describe the same state, so the empty title is
         // no change a reviewer needs to read about.
-        self::assertSame(['text'], array_keys($this->createService($originalNode)->renderContentChanges($changedNode)));
+        self::assertSame(['text'], array_keys($this->createService($originalNode)->renderContentChanges($changedNode, $originalNode)));
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesSaysNothingTechnicalAboutAnEmptyParagraphOfANewNode(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $changedNode = $this->createNode($nodeType, ['text' => '<p>&nbsp;</p>']);
+        $changedNode = $this->createNode(['text' => '<p>&nbsp;</p>']);
 
-        self::assertSame([], $this->createService(null)->renderContentChanges($changedNode));
+        self::assertSame([], $this->createService(null)->renderContentChanges($changedNode, null));
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesReportsAPropertyThatWasRemovedFromTheNode(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $originalNode = $this->createNode($nodeType, ['text' => '<p>Hallo</p>', 'title' => 'Titel']);
-        $changedNode = $this->createNode($nodeType, ['text' => '<p>Hallo</p>']);
+        $originalNode = $this->createNode(['text' => '<p>Hallo</p>', 'title' => 'Titel']);
+        $changedNode = $this->createNode(['text' => '<p>Hallo</p>']);
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode);
 
         self::assertSame(['title'], array_keys($changes));
         self::assertSame('TEXT', $changes['title']['kind']);
@@ -488,63 +472,63 @@ class NodeChangeServiceTest extends UnitTestCase
         self::assertStringNotContainsString('<ins>', $changes['title']['diffHtml']);
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesReportsAReferenceToAnotherNodeOfTheSameName(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Element');
-        $originalNode = $this->createNode($nodeType, [
-            'related' => [$this->createLabelledNode('Kontakt', 'contact-a', '/sites/example/kontakt')],
-        ]);
-        $changedNode = $this->createNode($nodeType, [
-            'related' => [$this->createLabelledNode('Kontakt', 'contact-b', '/sites/example/service/kontakt')],
-        ]);
+        $this->createNodeType('Vendor.Site:Element', ['references' => ['related' => ['ui' => ['label' => 'Related pages']]]]);
+        $originalNode = $this->createNode([], 'Vendor.Site:Element');
+        $changedNode = $this->createNode([], 'Vendor.Site:Element');
+        $this->references[$originalNode] = ['related' => [$this->createLabelledNode('contact-a', 'Kontakt', '/sites/example/kontakt')]];
+        $this->references[$changedNode] = ['related' => [$this->createLabelledNode('contact-b', 'Kontakt', '/sites/example/service/kontakt')]];
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode);
 
         self::assertSame(['related'], array_keys($changes));
-        self::assertSame('VALUE', $changes['related']['kind']);
-        self::assertSame('Kontakt (/sites/example/kontakt)', $changes['related']['original']);
-        self::assertSame('Kontakt (/sites/example/service/kontakt)', $changes['related']['changed']);
+        self::assertSame(
+            ['VALUE', 'related', 'Related pages', 'Kontakt (/sites/example/kontakt)', 'Kontakt (/sites/example/service/kontakt)'],
+            $this->summarize($changes['related'])
+        );
     }
 
-    /** @test */
-    public function renderContentChangesCallsARevertedReferenceListIdenticalToTheOriginal(): void
+    #[Test]
+    public function renderContentChangesCallsAReferenceToTheSameTargetsIdenticalToTheOriginal(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Element');
-        $originalNode = $this->createNode($nodeType, ['related' => [$this->createLabelledNode('Kontakt')]]);
-        $changedNode = $this->createNode($nodeType, ['related' => [$this->createLabelledNode('Kontakt')]]);
+        $this->createNodeType('Vendor.Site:Element', ['references' => ['related' => []]]);
+        $originalNode = $this->createNode([], 'Vendor.Site:Element');
+        $changedNode = $this->createNode([], 'Vendor.Site:Element');
+        $this->references[$originalNode] = ['related' => [$this->createLabelledNode('contact', 'Kontakt')]];
+        $this->references[$changedNode] = ['related' => [$this->createLabelledNode('contact', 'Kontakt')]];
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode);
 
-        // The two arrays hold different instances of the same reference, which
-        // is object identity, not a stored difference.
+        // References compare by the ids of their targets, not by the node
+        // instances the subgraph returns.
         self::assertSame(['_note'], array_keys($changes));
         self::assertSame('change.identicalToOriginal', $changes['_note']['message']);
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesCallsAnElementInsertedAboveAnInternalChange(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $originalNode = $this->createNode($nodeType, [], 100, $this->createParent('/sites/example', ['first', 'moved']));
-        $changedNode = $this->createNode($nodeType, [], 200, $this->createParent('/sites/example', ['first', 'neu', 'moved']));
+        $originalNode = $this->createNode([], parent: $this->createParent('example', ['first', 'moved']));
+        $changedNode = $this->createNode([], parent: $this->createParent('example', ['first', 'neu', 'moved']));
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode, true);
 
         // The element still follows "first"; only the new sibling in between
-        // renumbered the indices.
+        // would shift a plain ordinal.
         self::assertSame(['_index'], array_keys($changes));
         self::assertSame('position.internalOnly', $changes['_index']['message']);
     }
 
-    /** @test */
+    #[Test]
     public function renderContentChangesCountsOnlyPagesWhenRankingAPage(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Page', isDocument: true);
-        $originalNode = $this->createNode($nodeType, [], 100, $this->createParent('/sites/example', ['main'], ['first', 'moved', 'third']));
-        $changedNode = $this->createNode($nodeType, [], 50, $this->createParent('/sites/example', ['main'], ['moved', 'first', 'third']));
+        $this->createNodeType('Vendor.Site:Page', [], [self::createTestNodeType('Neos.Neos:Document')]);
+        $originalNode = $this->createNode([], 'Vendor.Site:Page', parent: $this->createParent('example', ['main'], ['first', 'moved', 'third']));
+        $changedNode = $this->createNode([], 'Vendor.Site:Page', parent: $this->createParent('example', ['main'], ['moved', 'first', 'third']));
 
-        $changes = $this->createService($originalNode)->renderContentChanges($changedNode);
+        $changes = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode, true);
 
         // The page's own content collection is no sibling in the page order.
         self::assertSame(
@@ -556,16 +540,14 @@ class NodeChangeServiceTest extends UnitTestCase
     /**
      * Every entry carries the full field set of the SDL type, so a missing key
      * cannot fail the query on a non-null field.
-     *
-     * @test
      */
+    #[Test]
     public function everyPropertyChangeCarriesEveryFieldOfTheSchema(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $originalNode = $this->createNode($nodeType, ['text' => '<p>Alt</p>']);
-        $changedNode = $this->createNode($nodeType, ['text' => '<p>Neu</p>']);
+        $originalNode = $this->createNode(['text' => '<p>Alt</p>']);
+        $changedNode = $this->createNode(['text' => '<p>Neu</p>']);
 
-        $change = $this->createService($originalNode)->renderContentChanges($changedNode)['text'];
+        $change = $this->createService($originalNode)->renderContentChanges($changedNode, $originalNode)['text'];
 
         self::assertSame(
             [
@@ -578,54 +560,48 @@ class NodeChangeServiceTest extends UnitTestCase
 
     /**
      * The same for the change itself. `identifier` is its own field because the
-     * visual compare matches it against the marker attribute, and a Neos node
-     * identifier is not necessarily a UUID that could be read back out of `id`.
-     *
-     * @test
+     * visual compare matches it against the marker attribute, which carries the
+     * node aggregate id alone.
      */
+    #[Test]
     public function everyChangeCarriesEveryFieldOfTheSchema(): void
     {
-        $nodeType = $this->createNodeType('Vendor.Site:Text');
-        $nodeType->method('getLabel')->willReturn('Text');
-        $node = $this->createNode($nodeType, []);
-        $node->method('getContextPath')->willReturn('/sites/example/moved@user-admin;language=de');
-        $node->method('getLabel')->willReturn('Text element');
-        $node->method('getNodeData')->willReturn($this->createMock(NodeData::class));
+        $node = $this->createNode([]);
 
-        $change = $this->createService(null)->buildChange($node, 'a1b2c3', false, true, true);
+        $change = $this->createService(null)->buildChange($node, WorkspaceName::forLive(), true, false, false, true);
 
         self::assertSame(
             [
-                'id', 'identifier', 'contextPath', 'nodePath', 'label', 'typeLabel',
+                'id', 'identifier', 'nodeAddress', 'dimensions', 'nodePath', 'label', 'typeLabel',
                 'isNew', 'isMoved', 'isHidden', 'isRemoved', 'lastModified', 'publishable', 'properties',
             ],
             array_keys($change)
         );
         self::assertSame('moved', $change['identifier']);
-        self::assertSame('moved-a1b2c3', $change['id']);
+        self::assertSame('moved-' . $node->dimensionSpacePoint->hash, $change['id']);
+        self::assertSame('Vendor.Site:Text', $change['typeLabel']);
     }
 
-    /** @test */
-    public function reorderedContentHasAMovedBadgeButIndexRenumberingDoesNot(): void
+    #[Test]
+    public function reorderedContentHasAMovedBadgeButARecordedMoveToTheSamePlaceDoesNot(): void
     {
-        $type = $this->createNodeType('Vendor.Site:Text');
-        $type->method('getLabel')->willReturn('Text');
-        $original = $this->createNode($type, [], 100, $this->createParent('/sites/example', ['first', 'moved', 'third']));
+        $original = $this->createNode([], parent: $this->createParent('example', ['first', 'moved', 'third']));
         foreach ([['moved', 'first', 'third'], ['first', 'moved', 'third']] as $order) {
-            $changed = $this->createNode($type, [], 250, $this->createParent('/sites/example', $order));
-            $changed->method('getNodeData')->willReturn($this->createMock(NodeData::class));
-            $change = $this->createService($original)->buildChange($changed, 'de', false, false, true);
+            $changed = $this->createNode([], parent: $this->createParent('example', $order));
+
+            $change = $this->createService($original)->buildChange($changed, WorkspaceName::forLive(), false, false, true, true);
+
             self::assertSame($order[0] === 'moved', $change['isMoved']);
         }
     }
 
-    /** @test */
+    #[Test]
     public function linksInNewTextAreListedAlongsideTheTextDiff(): void
     {
-        $type = $this->createNodeType('Vendor.Site:Text');
-        $changed = $this->createNode($type, ['text' => '<p><a href="https://example.com/?q=1&amp;x=2#section">New link</a></p>']);
-        foreach ([null, $this->createNode($type, ['text' => '<p>Old text</p>'])] as $original) {
-            $changes = $this->createService($original)->renderContentChanges($changed);
+        $changed = $this->createNode(['text' => '<p><a href="https://example.com/?q=1&amp;x=2#section">New link</a></p>']);
+        foreach ([null, $this->createNode(['text' => '<p>Old text</p>'])] as $original) {
+            $changes = $this->createService($original)->renderContentChanges($changed, $original);
+
             $links = array_values(array_filter($changes, static fn(array $change): bool => $change['kind'] === 'LINK'));
             self::assertCount(1, $links);
             self::assertSame('https://example.com/?q=1&x=2#section', $links[0]['changed']);
@@ -633,97 +609,49 @@ class NodeChangeServiceTest extends UnitTestCase
     }
 
     /**
-     * The five fields every assertion here is about, in one line.
-     *
-     * @param array<string, mixed> $entry
-     * @return array<int, mixed>
+     * Publishing goes to the base workspace, so a node is new when the base
+     * workspace does not know it in the node's own dimension space point, and
+     * moved when it has another parent there.
      */
-    private function summarize(array $entry): array
+    #[Test]
+    public function flagsAgainstBaseWorkspaceComparesWithTheNodeInTheBaseWorkspace(): void
     {
-        return [
-            $entry['kind'] ?? null,
-            $entry['property'] ?? null,
-            $entry['label'] ?? null,
-            $entry['original'] ?? null,
-            $entry['changed'] ?? null,
-        ];
+        $changed = $this->createNode([], parent: $this->createParent('herbst', ['moved']));
+        $samePlace = $this->createNode([], parent: $this->createParent('herbst', ['moved']));
+        $otherPlace = $this->createNode([], parent: $this->createParent('sommer', ['moved']));
+
+        self::assertSame(['isNew' => true, 'isMoved' => false], $this->createService(null)->flagsAgainstBaseWorkspace($changed, WorkspaceName::forLive()));
+        self::assertSame(['isNew' => false, 'isMoved' => false], $this->createService($samePlace)->flagsAgainstBaseWorkspace($changed, WorkspaceName::forLive()));
+        self::assertSame(['isNew' => false, 'isMoved' => true], $this->createService($otherPlace)->flagsAgainstBaseWorkspace($changed, WorkspaceName::forLive()));
     }
 
     /**
-     * The service is exercised through an anonymous subclass, because a unit
-     * test has neither Flow's dependency injection nor a base workspace to
-     * read the original node from. The translator stand-in answers with the
-     * label id, so assertions can name the label they expect.
+     * @param array<int, string>|null $before asset identifiers, null for an unset property
+     * @param array<int, string>|null $after
      */
-    /**
-     * The reference of a review is the base of the REVIEWED workspace. A page
-     * the reviewed workspace has not changed still carries the workspace of
-     * its data ("live"), whose base would be none at all - it must not count
-     * as new because of that.
-     *
-     * @test
-     */
-    public function getOriginalNodeLooksIntoTheBaseOfTheContextWorkspaceNotOfTheNodeData(): void
-    {
-        $liveWorkspace = $this->createMock(Workspace::class);
-        $liveWorkspace->method('getName')->willReturn('live');
-        $liveWorkspace->method('getBaseWorkspace')->willReturn(null);
-        $reviewedWorkspace = $this->createMock(Workspace::class);
-        $reviewedWorkspace->method('getBaseWorkspace')->willReturn($liveWorkspace);
-
-        $context = $this->createMock(Context::class);
-        $context->method('getWorkspace')->willReturn($reviewedWorkspace);
-        $context->method('getProperties')->willReturn(['workspaceName' => 'user-admin', 'dimensions' => ['language' => ['de']]]);
-
-        $unchangedPage = $this->createMock(NodeInterface::class);
-        $unchangedPage->method('getContext')->willReturn($context);
-        $unchangedPage->method('getWorkspace')->willReturn($liveWorkspace);
-        $unchangedPage->method('getIdentifier')->willReturn('page');
-
-        $publishedPage = $this->createMock(NodeInterface::class);
-        $baseContext = $this->createMock(Context::class);
-        $baseContext->method('getNodeByIdentifier')->with('page')->willReturn($publishedPage);
-        $contextFactory = $this->createMock(ContextFactoryInterface::class);
-        $contextFactory->expects(self::once())->method('create')
-            ->with(['workspaceName' => 'live', 'dimensions' => ['language' => ['de']]])
-            ->willReturn($baseContext);
-
-        $service = new NodeChangeService();
-        $this->inject($service, 'contextFactory', $contextFactory);
-
-        self::assertSame($publishedPage, $service->getOriginalNode($unchangedPage));
-    }
-
-    /**
-     * @test
-     * @dataProvider assetListChanges
-     */
+    #[Test]
+    #[DataProvider('assetListChanges')]
     public function comparesGalleryAssetsByIdentityAndOrder(?array $before, ?array $after, bool $removed = false): void
     {
-        $identifiers = [];
-        $assets = function (?array $ids) use (&$identifiers): ?array {
+        $identifiers = new \WeakMap();
+        $assets = function (?array $ids) use ($identifiers): ?StoredValue {
             if ($ids === null) {
                 return null;
             }
-            return array_map(function (string $id) use (&$identifiers): Image {
-                $asset = $this->createMock(Image::class);
-                $resource = $this->createMock(PersistentResource::class);
-                $resource->method('getFilename')->willReturn('image.jpg');
-                $asset->method('getResource')->willReturn($resource);
-                $asset->method('getTitle')->willReturn('');
-                $identifiers[spl_object_id($asset)] = $id;
+            return new StoredValue($ids, array_map(function (string $id) use ($identifiers): Image {
+                $asset = $this->createImage($id, 'image.jpg', '');
+                $identifiers[$asset] = $id;
                 return $asset;
-            }, $ids);
+            }, $ids));
         };
-        $type = $this->createNodeType('Vendor.Site:Gallery');
-        $original = $this->createNode($type, ['images' => $assets($before)]);
-        $changed = $this->createNode($type, ['images' => $assets($after)], 1, null, '/sites/example/moved', $removed);
+        $original = $this->createNode(['images' => $assets($before)]);
+        $changed = $this->createNode(['images' => $assets($after)], removed: $removed);
         $persistenceManager = $this->createMock(PersistenceManagerInterface::class);
         $persistenceManager->method('getIdentifierByObject')->willReturnCallback(
-            static fn($asset) => $identifiers[spl_object_id($asset)]
+            static fn($asset) => $identifiers[$asset]
         );
 
-        $changes = $this->createService($original, $persistenceManager)->renderContentChanges($changed);
+        $changes = $this->createService($original, $persistenceManager)->renderContentChanges($changed, $original);
 
         if ($before === $after && !$removed) {
             self::assertSame(['_note'], array_keys($changes));
@@ -758,114 +686,125 @@ class NodeChangeServiceTest extends UnitTestCase
         ];
     }
 
-    private function createService(?NodeInterface $originalNode, ?PersistenceManagerInterface $persistenceManager = null): NodeChangeService
+    /**
+     * The five fields every assertion here is about, in one line.
+     *
+     * @param array<string, mixed> $entry
+     * @return array<int, mixed>
+     */
+    private function summarize(array $entry): array
     {
+        return [
+            $entry['kind'] ?? null,
+            $entry['property'] ?? null,
+            $entry['label'] ?? null,
+            $entry['original'] ?? null,
+            $entry['changed'] ?? null,
+        ];
+    }
+
+    /**
+     * The content repository is answered from the maps of this test. Whether
+     * a node is hidden or removed, and of which type, is read from the node
+     * itself as in production. The translator stand-in answers with the label
+     * id, so assertions can name the label they expect.
+     */
+    private function createService(?Node $originalNode, ?PersistenceManagerInterface $persistenceManager = null): NodeChangeService
+    {
+        $nodeAccessService = $this->getMockBuilder(NodeAccessService::class)
+            ->onlyMethods(['nodeType', 'label', 'nodePath', 'parent', 'children', 'findInWorkspace', 'subgraphOf'])
+            ->getMock();
+        $nodeAccessService->method('nodeType')->willReturnCallback(fn(Node $node): ?NodeType => $this->nodeTypes[$node->nodeTypeName->value] ?? null);
+        $nodeAccessService->method('label')->willReturnCallback(fn(Node $node): string => $this->labels[$node->aggregateId->value] ?? $node->aggregateId->value);
+        $nodeAccessService->method('nodePath')->willReturnCallback(fn(Node $node): string => $this->paths[$node] ?? '/sites/example/' . $node->aggregateId->value);
+        $nodeAccessService->method('parent')->willReturnCallback(fn(Node $node): ?Node => $this->parents[$node] ?? null);
+        $nodeAccessService->method('children')->willReturnCallback(
+            fn(Node $parent, ?string $filter = null): array => $this->children[$parent][$filter === 'Neos.Neos:Document' ? 'documents' : 'content'] ?? []
+        );
+        $nodeAccessService->method('findInWorkspace')->willReturn($originalNode);
+        $nodeAccessService->method('subgraphOf')->willReturnCallback(fn(Node $node): ContentSubgraphInterface => $this->createSubgraph($node));
+
         $propertyLabelService = new class extends PropertyLabelService {
             public function translate(string $id, array $arguments = [], ?int $quantity = null): string
             {
                 return $arguments === [] ? $id : $id . '(' . implode(', ', $arguments) . ')';
             }
         };
-        $wordDiffer = new class ($propertyLabelService) extends WordDiffer {
-            public function __construct(PropertyLabelService $propertyLabelService)
-            {
-                $this->propertyLabelService = $propertyLabelService;
-            }
-        };
-        $positionService = new class ($propertyLabelService) extends PositionService {
-            public function __construct(PropertyLabelService $propertyLabelService)
-            {
-                $this->propertyLabelService = $propertyLabelService;
-            }
-        };
+        $wordDiffer = new WordDiffer();
+        $this->inject($wordDiffer, 'propertyLabelService', $propertyLabelService);
+        $positionService = new PositionService();
+        $this->inject($positionService, 'propertyLabelService', $propertyLabelService);
+        $this->inject($positionService, 'nodeAccessService', $nodeAccessService);
 
-        $service = new class ($originalNode, $propertyLabelService, $wordDiffer, $positionService) extends NodeChangeService {
-            private ?NodeInterface $original;
-
-            public function __construct(
-                ?NodeInterface $original,
-                PropertyLabelService $propertyLabelService,
-                WordDiffer $wordDiffer,
-                PositionService $positionService
-            ) {
-                $this->original = $original;
-                $this->propertyLabelService = $propertyLabelService;
-                $this->wordDiffer = $wordDiffer;
-                $this->positionService = $positionService;
-                $this->richTextDiffer = new RichTextDiffer();
-            }
-
-            public function getOriginalNode(NodeInterface $modifiedNode): ?NodeInterface
-            {
-                return $this->original;
-            }
-        };
+        $service = new NodeChangeService();
+        $this->inject($service, 'nodeAccessService', $nodeAccessService);
+        $this->inject($service, 'propertyLabelService', $propertyLabelService);
+        $this->inject($service, 'wordDiffer', $wordDiffer);
+        $this->inject($service, 'positionService', $positionService);
+        $this->inject($service, 'richTextDiffer', new RichTextDiffer());
         if ($persistenceManager !== null) {
             $this->inject($service, 'persistenceManager', $persistenceManager);
         }
         return $service;
     }
 
-    private function createNodeType(
-        string $name,
-        array $properties = [],
-        array $defaultValues = [],
-        bool $isDocument = false
-    ): NodeType {
-        $nodeType = $this->createMock(NodeType::class);
-        $nodeType->method('getName')->willReturn($name);
-        $nodeType->method('getProperties')->willReturn($properties);
-        $nodeType->method('getDefaultValuesForProperties')->willReturn($defaultValues);
-        $nodeType->method('isOfType')->willReturnCallback(
-            static fn($superType): bool => $isDocument && $superType === 'Neos.Neos:Document'
+    private function createSubgraph(Node $node): ContentSubgraphInterface
+    {
+        $subgraph = $this->createMock(ContentSubgraphInterface::class);
+        $subgraph->method('findReferences')->willReturnCallback(
+            fn(NodeAggregateId $id, FindReferencesFilter $filter): References => References::fromArray(array_map(
+                static fn(Node $target): Reference => new Reference($target, $filter->referenceName, null),
+                $this->references[$node][$filter->referenceName->value] ?? []
+            ))
         );
-        return $nodeType;
+        $subgraph->method('findNodeById')->willReturnCallback(fn(NodeAggregateId $id): ?Node => $this->linkTargets[$id->value] ?? null);
+        return $subgraph;
     }
 
     /**
-     * A node whose system fields all hold the same values, so only the given
-     * properties, index and parent can produce change entries.
+     * @param array<string, mixed> $configuration
+     * @param NodeType[] $superTypes
+     */
+    private function createNodeType(string $name, array $configuration = [], array $superTypes = []): void
+    {
+        $this->nodeTypes[$name] = self::createTestNodeType($name, $configuration, $superTypes);
+    }
+
+    /**
+     * The node under review, always "moved", so only the given properties,
+     * type, visibility and parent can produce change entries.
+     *
+     * @param array<string, mixed> $properties
      */
     private function createNode(
-        NodeType $nodeType,
         array $properties,
-        int $index = 1,
-        ?NodeInterface $parent = null,
-        string $path = '/sites/example/moved',
-        bool $isRemoved = false,
-        ?Context $context = null
-    ): NodeInterface {
-        $node = $this->createMock(NodeInterface::class);
-        $node->method('getNodeType')->willReturn($nodeType);
-        $node->method('getProperties')->willReturn(new ArrayPropertyCollection($properties));
-        $node->method('getPropertyNames')->willReturn(array_keys($properties));
-        $node->method('getProperty')->willReturnCallback(
-            static fn($propertyName) => $properties[$propertyName] ?? null
-        );
-        $node->method('getIdentifier')->willReturn('moved');
-        $node->method('isHidden')->willReturn(false);
-        $node->method('isRemoved')->willReturn($isRemoved);
-        $node->method('getHiddenBeforeDateTime')->willReturn(null);
-        $node->method('getHiddenAfterDateTime')->willReturn(null);
-        $node->method('isHiddenInIndex')->willReturn(false);
-        $node->method('getAccessRoles')->willReturn([]);
-        $node->method('getPath')->willReturn($path);
-        $node->method('getIndex')->willReturn($index);
-        $node->method('getParent')->willReturn($parent);
-        $node->method('getContext')->willReturn($context);
+        string $nodeTypeName = 'Vendor.Site:Text',
+        bool $hidden = false,
+        bool $removed = false,
+        ?Node $parent = null,
+        ?string $path = null
+    ): Node {
+        $node = self::createTestNode('moved', $properties, $nodeTypeName, hidden: $hidden, removed: $removed);
+        if ($parent !== null) {
+            $this->parents[$node] = $parent;
+        }
+        if ($path !== null) {
+            $this->paths[$node] = $path;
+        }
         return $node;
     }
 
     /**
-     * A node that only has to answer with a label, as a link target or as the
-     * value of a reference property.
+     * A node that only has to answer with a label and a path, as a link
+     * target or as the target of a reference.
      */
-    private function createLabelledNode(string $label, string $identifier = 'labelled', string $path = '/sites/example/labelled'): NodeInterface
+    private function createLabelledNode(string $identifier, string $label, ?string $path = null): Node
     {
-        $node = $this->createMock(NodeInterface::class);
-        $node->method('getLabel')->willReturn($label);
-        $node->method('getIdentifier')->willReturn($identifier);
-        $node->method('getPath')->willReturn($path);
+        $node = self::createTestNode($identifier);
+        $this->labels[$identifier] = $label;
+        if ($path !== null) {
+            $this->paths[$node] = $path;
+        }
         return $node;
     }
 
@@ -876,34 +815,23 @@ class NodeChangeServiceTest extends UnitTestCase
      * @param string[] $contentChildIdentifiers children of "!Neos.Neos:Document"
      * @param string[] $documentChildIdentifiers children of "Neos.Neos:Document"
      */
-    private function createParent(
-        string $path,
-        array $contentChildIdentifiers,
-        array $documentChildIdentifiers = []
-    ): NodeInterface {
-        $contentChildren = $this->createChildNodes($contentChildIdentifiers);
-        $documentChildren = $this->createChildNodes($documentChildIdentifiers);
-
-        $parent = $this->createMock(NodeInterface::class);
-        $parent->method('getPath')->willReturn($path);
-        $parent->method('getChildNodes')->willReturnCallback(
-            static fn($nodeTypeFilter = null): array => $nodeTypeFilter === 'Neos.Neos:Document'
-                ? $documentChildren
-                : $contentChildren
-        );
+    private function createParent(string $identifier, array $contentChildIdentifiers, array $documentChildIdentifiers = []): Node
+    {
+        $parent = self::createTestNode($identifier);
+        $this->children[$parent] = [
+            'content' => array_map(static fn(string $id): Node => self::createTestNode($id), $contentChildIdentifiers),
+            'documents' => array_map(static fn(string $id): Node => self::createTestNode($id), $documentChildIdentifiers),
+        ];
         return $parent;
     }
 
-    /**
-     * @param string[] $identifiers
-     * @return NodeInterface[]
-     */
-    private function createChildNodes(array $identifiers): array
+    private function createImage(string $identifier, string $filename, string $title): Image
     {
-        return array_map(function (string $identifier): NodeInterface {
-            $child = $this->createMock(NodeInterface::class);
-            $child->method('getIdentifier')->willReturn($identifier);
-            return $child;
-        }, $identifiers);
+        $resource = $this->createMock(PersistentResource::class);
+        $resource->method('getFilename')->willReturn($filename);
+        $image = $this->createMock(Image::class);
+        $image->method('getResource')->willReturn($resource);
+        $image->method('getTitle')->willReturn($title);
+        return $image;
     }
 }
