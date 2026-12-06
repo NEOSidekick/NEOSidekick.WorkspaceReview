@@ -1,15 +1,38 @@
 # The review button of the workspace list loads the core review into the page
 # through htmx. It asks this package's review module instead, whose "open"
 # action answers with an HX-Redirect, so htmx leaves for the review page.
+# The row keeps the core URI in a private prop, which only the core's own
+# declaration may set, so the rendered row gets the URI replaced.
 prototype(Neos.Workspace.Ui:Component.WorkspaceTableRow) {
-  @private.reviewWorkspaceUri = Neos.Fusion:ActionUri {
-    request = ${request.mainRequest}
-    package = 'Neos.Neos'
-    controller = 'Backend\\Module'
-    action = 'index'
-    arguments {
-      module = 'management/workspace-review'
-      moduleArguments = ${{'@action': 'open', '@format': 'htmx', workspace: props.workspaceListItem.name}}
+  renderer.@process.reviewInWorkspaceReview = NEOSidekick.WorkspaceReview:ReplaceReviewUri {
+    html = ${value}
+    workspaceName = ${props.workspaceListItem.name}
+  }
+}
+
+prototype(NEOSidekick.WorkspaceReview:ReplaceReviewUri) < prototype(Neos.Fusion:Component) {
+  html = ''
+  workspaceName = ''
+
+  @private {
+    coreUri = Neos.Fusion:ActionUri {
+      action = 'review'
+      format = 'html'
+      arguments {
+        workspace = ${props.workspaceName}
+      }
+    }
+    reviewUri = Neos.Fusion:ActionUri {
+      request = ${request.mainRequest}
+      package = 'Neos.Neos'
+      controller = 'Backend\\Module'
+      action = 'index'
+      arguments {
+        module = 'management/workspace-review'
+        moduleArguments = ${{'@action': 'open', '@format': 'htmx', workspace: props.workspaceName}}
+      }
     }
   }
+
+  renderer = ${String.replace(props.html, String.htmlSpecialChars(private.coreUri), String.htmlSpecialChars(private.reviewUri))}
 }
