@@ -26,7 +26,10 @@ interface PageSectionProps {
 export function PageSection({ page, pageIndex }: PageSectionProps) {
     const translate = useIntl();
     const actions = useReviewActions();
-    const { features, isPopup } = useReviewData();
+    const { features, isPopup, siteRoots, isMultiSite } = useReviewData();
+    const siteName = isMultiSite
+        ? siteRoots.find((site) => site.nodePath === page.breadcrumb[0]?.nodePath)?.siteName
+        : undefined;
     const { collapsed, viewMode } = useReviewState();
     const isCollapsed = collapsed[page.id] === true;
     const markers = { [PAGE_ATTRIBUTE]: pageIndex };
@@ -38,7 +41,7 @@ export function PageSection({ page, pageIndex }: PageSectionProps) {
                 <div className={styles.text}>
                     <div className={styles.title}>{page.node.label}</div>
                     <div className={styles.path}>
-                        <Breadcrumb nodes={page.breadcrumb} />
+                        <Breadcrumb nodes={page.breadcrumb} siteName={siteName} />
                         {page.node.dimensionLabel && (
                             <span className={styles.dimensionLabel}>{page.node.dimensionLabel}</span>
                         )}
@@ -105,9 +108,7 @@ export function PageSection({ page, pageIndex }: PageSectionProps) {
                 ))}
             </div>
 
-            {features.visualCompare && (
-                <VisualCompare page={page} hidden={isCollapsed || viewMode !== 'visual'} />
-            )}
+            {features.visualCompare && <VisualCompare page={page} hidden={isCollapsed || viewMode !== 'visual'} />}
         </section>
     );
 }

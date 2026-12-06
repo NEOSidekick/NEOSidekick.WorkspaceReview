@@ -181,6 +181,11 @@ class WorkspaceReviewController extends AbstractModuleController
      * applies them, because it needs the whole review anyway to tell whether
      * other pages have changes too.
      *
+     * With subtree the review is narrowed to a document and all its descendant
+     * documents, given by its node path, such as "/sites/site-b" for a whole
+     * Neos site. Combined with documents, a page must match both. The client
+     * switches it without a reload.
+     *
      * With the presentation "popup" the review is shown in a popup window, see
      * PRESENTATION_POPUP. The results of the publishing actions that redirected
      * here are handed to the page once.
@@ -188,15 +193,17 @@ class WorkspaceReviewController extends AbstractModuleController
      * @param string $workspace the name of the reviewed workspace
      * @param string|null $document
      * @param array $documents
+     * @param string|null $subtree
      * @param string|null $presentation
      */
-    public function showAction(string $workspace, ?string $document = null, array $documents = [], ?string $presentation = null): void
+    public function showAction(string $workspace, ?string $document = null, array $documents = [], ?string $subtree = null, ?string $presentation = null): void
     {
         $contentRepository = $this->contentRepository();
         $selectedWorkspace = $this->requireReviewAccess($contentRepository, $workspace);
         $isPopup = $presentation === self::PRESENTATION_POPUP;
         $documentList = $this->collectDocuments($document, $documents);
-        $reviewArguments = $this->reviewArguments($documentList, $isPopup);
+        $subtree = $this->normalizeSubtree($subtree);
+        $reviewArguments = $this->reviewArguments($documentList, $subtree, $isPopup);
         $workspaceArgument = ['workspace' => $selectedWorkspace->workspaceName->value];
         $this->view->assignMultiple([
             'selectedWorkspace' => $selectedWorkspace->workspaceName->value,
@@ -209,11 +216,12 @@ class WorkspaceReviewController extends AbstractModuleController
             'publishWorkspaceUri' => $this->buildModuleUri('publishWorkspace', $workspaceArgument + $reviewArguments),
             'discardWorkspaceUri' => $this->buildModuleUri('discardWorkspace', $workspaceArgument + $reviewArguments),
             'documents' => json_encode($this->resolveDocumentFilters($documentList), JSON_THROW_ON_ERROR),
-            // "Show all" leaves the document filter, but not the popup.
-            'showUri' => $this->buildModuleUri('show', $workspaceArgument + $this->reviewArguments([], $isPopup)),
+            'subtree' => $subtree ?? '',
+            // "Show all" leaves the document and subtree filters, but not the popup.
+            'showUri' => $this->buildModuleUri('show', $workspaceArgument + $this->reviewArguments([], null, $isPopup)),
             // Where the close button of a popup goes when the window cannot
             // close itself: the same review, shown as a module page.
-            'exitUri' => $this->buildModuleUri('show', $workspaceArgument + $this->reviewArguments($documentList, false)),
+            'exitUri' => $this->buildModuleUri('show', $workspaceArgument + $this->reviewArguments($documentList, $subtree, false)),
             'indexUri' => $this->buildWorkspaceListUri(),
             // Carried by the forms, so the publishing actions can return to
             // this review rather than to the whole workspace.
@@ -384,7 +392,7 @@ class WorkspaceReviewController extends AbstractModuleController
      * stores what a popup has to report once the action succeeded: an action
      * that fails throws before it gets here, and leaves nothing to report.
      *
-     * @param array{documents: string[], popup: bool} $review
+     * @param array{documents: string[], subtree: string|null, popup: bool} $review
      * @param array<string, mixed>|null $popupResult
      */
     protected function redirectToReview(Workspace $workspace, array $review, ?array $popupResult): never
@@ -394,7 +402,7 @@ class WorkspaceReviewController extends AbstractModuleController
         }
         $this->redirectToUri($this->buildModuleUri(
             'show',
-            ['workspace' => $workspace->workspaceName->value] + $this->reviewArguments($review['documents'], $review['popup'])
+            ['workspace' => $workspace->workspaceName->value] + $this->reviewArguments($review['documents'], $review['subtree'], $review['popup'])
         ));
     }
 
@@ -402,18 +410,20 @@ class WorkspaceReviewController extends AbstractModuleController
      * Reads the review arguments the forms and URIs of the review carry along
      * with every publishing request.
      *
-     * @return array{documents: string[], popup: bool}
+     * @return array{documents: string[], subtree: string|null, popup: bool}
      */
     protected function readReviewArguments(): array
     {
         $document = $this->request->hasArgument('document') ? $this->request->getArgument('document') : null;
         $documents = $this->request->hasArgument('documents') ? $this->request->getArgument('documents') : [];
+        $subtree = $this->request->hasArgument('subtree') ? $this->request->getArgument('subtree') : null;
         $presentation = $this->request->hasArgument('presentation') ? $this->request->getArgument('presentation') : null;
         return [
             'documents' => $this->collectDocuments(
                 is_string($document) ? $document : null,
                 is_array($documents) ? $documents : []
             ),
+            'subtree' => $this->normalizeSubtree(is_string($subtree) ? $subtree : null),
             'popup' => $presentation === self::PRESENTATION_POPUP,
         ];
     }
@@ -424,11 +434,14 @@ class WorkspaceReviewController extends AbstractModuleController
      * @param string[] $documents
      * @return array<string, mixed>
      */
-    protected function reviewArguments(array $documents, bool $isPopup): array
+    protected function reviewArguments(array $documents, ?string $subtree, bool $isPopup): array
     {
         $arguments = [];
         if ($documents !== []) {
             $arguments['documents'] = $documents;
+        }
+        if ($subtree !== null) {
+            $arguments['subtree'] = $subtree;
         }
         if ($isPopup) {
             $arguments['presentation'] = self::PRESENTATION_POPUP;
@@ -517,6 +530,16 @@ class WorkspaceReviewController extends AbstractModuleController
         );
 
         return array_values(array_unique(array_map('trim', $values)));
+    }
+
+    /**
+     * The review forms post the subtree the client shows, which is empty once
+     * the editor went back to all changes.
+     */
+    protected function normalizeSubtree(?string $subtree): ?string
+    {
+        $subtree = trim((string)$subtree);
+        return $subtree === '' ? null : $subtree;
     }
 
     /**

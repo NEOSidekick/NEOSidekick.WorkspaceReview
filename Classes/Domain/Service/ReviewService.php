@@ -227,6 +227,7 @@ class ReviewService
     {
         return [
             'identifier' => $node->aggregateId->value,
+            'nodePath' => $this->nodeAccessService->nodePath($node),
             'label' => $this->nodeAccessService->label($node),
             'icon' => $this->nodeTypeIconService->forNodeType($this->nodeAccessService->nodeType($node)),
             'dimensionLabel' => $this->nodeAccessService->dimensionLabel($node),

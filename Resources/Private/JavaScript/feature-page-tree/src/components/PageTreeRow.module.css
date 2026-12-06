@@ -1,5 +1,11 @@
 .item {
     --review-depth: 0;
+    position: relative;
+}
+
+/* The row the review is narrowed to carries a blue edge. */
+.filterRoot > .row {
+    box-shadow: inset 3px 0 var(--theme-blue);
 }
 
 /* Rows copy the backend page tree: 24px rows, 18px per level, a chevron column,
@@ -121,4 +127,67 @@
     line-height: 16px;
     letter-spacing: 0.04em;
     color: var(--theme-textSubtleLight);
+}
+
+.siteName {
+    font-weight: 600;
+}
+
+.secondary {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-left: 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: var(--theme-fontSize-small);
+    color: var(--theme-textSubtleLight);
+}
+
+/* Shown on hover or focus of its row, over the row's end, and always on the
+   row the review is narrowed to. The class is repeated to outweigh the button
+   rules of the backend stylesheet. */
+.subtreeButton.subtreeButton {
+    position: absolute;
+    top: 50%;
+    right: var(--theme-spacing-Half);
+    display: none;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    margin: 0;
+    padding: 0 6px;
+    transform: translateY(-50%);
+    border: 1px solid var(--theme-grayLight);
+    background: var(--theme-grayDarker);
+    font: inherit;
+    font-size: var(--theme-fontSize-tiny);
+    line-height: 18px;
+    white-space: nowrap;
+    color: var(--theme-textOnGray);
+    cursor: pointer;
+}
+
+.item:hover > .subtreeButton.subtreeButton,
+.item:focus-within > .subtreeButton.subtreeButton,
+.subtreeButton.subtreeButtonActive {
+    display: inline-flex;
+}
+
+/* Without hover, as on touch screens, the button is always offered. */
+@media (hover: none) {
+    .subtreeButton.subtreeButton {
+        display: inline-flex;
+    }
+}
+
+.subtreeButton.subtreeButton:hover,
+.subtreeButton.subtreeButton:focus-visible,
+.subtreeButton.subtreeButtonActive {
+    border-color: var(--theme-blue);
+    color: var(--theme-blue);
+}
+
+.subtreeButton:focus-visible {
+    outline: 2px solid var(--theme-blue);
+    outline-offset: 1px;
 }
