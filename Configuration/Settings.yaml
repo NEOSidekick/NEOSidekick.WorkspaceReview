@@ -12,6 +12,7 @@ Neos:
             description: 'NEOSidekick.WorkspaceReview:Main:module.description'
             icon: fas fa-th-large
             hideInMenu: true
+            mainStylesheet: 'Lite'
             additionalResources:
               styleSheets:
                 - 'resource://NEOSidekick.WorkspaceReview/Public/Assets/main.bundle.css'
