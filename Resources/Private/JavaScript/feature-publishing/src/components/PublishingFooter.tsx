@@ -58,16 +58,16 @@ export function PublishingFooter() {
         () => (isFiltered ? [...selectAll(allPages, pages, true)] : []),
         [isFiltered, allPages, pages],
     );
-    const shownContextPaths = useMemo(() => {
-        const contextPaths = new Set<string>();
-        pages.forEach((page) => page.changes.forEach((change) => contextPaths.add(change.contextPath)));
-        return contextPaths;
+    const shownNodeAddresses = useMemo(() => {
+        const nodeAddresses = new Set<string>();
+        pages.forEach((page) => page.changes.forEach((change) => nodeAddresses.add(change.nodeAddress)));
+        return nodeAddresses;
     }, [pages]);
     // Selected changes of hidden pages have no checkbox that could post them.
-    const hiddenSelection = [...selection].filter((contextPath) => !shownContextPaths.has(contextPath));
+    const hiddenSelection = [...selection].filter((nodeAddress) => !shownNodeAddresses.has(nodeAddress));
     const changeCount = isFiltered ? shownScope.length : countChangedNodes(pages);
-    const discardContextPaths = useMemo(() => [...discardScope(pages, selection)], [pages, selection]);
-    const discardCount = discardContextPaths.length;
+    const discardNodeAddresses = useMemo(() => [...discardScope(pages, selection)], [pages, selection]);
+    const discardCount = discardNodeAddresses.length;
     const hasOtherChanges = isFiltered && allPages.length > pages.length;
     // While a card publishes or discards itself, the form carries its node
     // alone; a batch submit would post that single node under another action.
@@ -182,26 +182,26 @@ export function PublishingFooter() {
                 filter shows, with one the selected changes of hidden pages. Not
                 while a card posts itself, when the form carries its node alone. */}
             {!singleAction &&
-                (hasSelection ? hiddenSelection : shownScope).map((contextPath) => (
+                (hasSelection ? hiddenSelection : shownScope).map((nodeAddress) => (
                     <input
-                        key={contextPath}
+                        key={nodeAddress}
                         type="hidden"
                         form={PUBLISH_FORM_ID}
                         name={NODES_FIELD_NAME}
-                        value={contextPath}
+                        value={nodeAddress}
                     />
                 ))}
 
             {/* A separate form keeps publishing dependencies and checked boxes
                 out of the discard payload, including in the visual view. */}
             {!singleAction &&
-                discardContextPaths.map((contextPath) => (
+                discardNodeAddresses.map((nodeAddress) => (
                     <input
-                        key={contextPath}
+                        key={nodeAddress}
                         type="hidden"
                         form={DISCARD_FORM_ID}
                         name={NODES_FIELD_NAME}
-                        value={contextPath}
+                        value={nodeAddress}
                     />
                 ))}
 
@@ -211,7 +211,7 @@ export function PublishingFooter() {
                         type="hidden"
                         form={PUBLISH_FORM_ID}
                         name={NODES_FIELD_NAME}
-                        value={singleAction.contextPath}
+                        value={singleAction.nodeAddress}
                     />
                     <button
                         ref={singleActionButton}

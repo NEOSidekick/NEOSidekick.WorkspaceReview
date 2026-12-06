@@ -26,6 +26,7 @@ export const WORKSPACE_QUERY = `
                             previewUri
                             basePreviewUri
                             openUri
+                            editUri
                             node {
                                 ...NodeRefFields
                             }
@@ -35,7 +36,8 @@ export const WORKSPACE_QUERY = `
                             changes {
                                 id
                                 identifier
-                                contextPath
+                                nodeAddress
+                                dimensions
                                 nodePath
                                 label
                                 typeLabel

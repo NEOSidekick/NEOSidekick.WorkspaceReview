@@ -16,21 +16,21 @@ const newParent: SelectablePage = {
     nodePath: '/sites/example/new-parent',
     isNew: true,
     isMoved: false,
-    changes: [{ contextPath: 'parent-a' }, { contextPath: 'parent-b' }],
+    changes: [{ nodeAddress: 'parent-a', dimensions: '' }, { nodeAddress: 'parent-b', dimensions: '' }],
 };
 
 const editedPage: SelectablePage = {
     nodePath: '/sites/example/new-parent/child',
     isNew: false,
     isMoved: false,
-    changes: [{ contextPath: 'child-a' }],
+    changes: [{ nodeAddress: 'child-a', dimensions: '' }],
 };
 
 const unrelatedPage: SelectablePage = {
     nodePath: '/sites/example/other',
     isNew: true,
     isMoved: false,
-    changes: [{ contextPath: 'other-a' }],
+    changes: [{ nodeAddress: 'other-a', dimensions: '' }],
 };
 
 const pages = [newParent, editedPage, unrelatedPage];
@@ -40,7 +40,7 @@ describe('selection propagation', () => {
         const selection = toggleChange(
             pages,
             {
-                contextPath: 'content-a',
+                nodeAddress: 'content-a', dimensions: '',
                 nodePath: '/sites/example/new-parent/child/main/content',
                 isNew: true,
                 isMoved: false,
@@ -55,7 +55,7 @@ describe('selection propagation', () => {
         const selection = toggleChange(
             pages,
             {
-                contextPath: 'content-a',
+                nodeAddress: 'content-a', dimensions: '',
                 nodePath: '/sites/example/new-parent/child/main/content',
                 isNew: false,
                 isMoved: false,
@@ -74,13 +74,13 @@ describe('selection propagation', () => {
     it('unchecks the ancestors again', () => {
         const checked = toggleChange(
             pages,
-            { contextPath: 'content-a', nodePath: '/sites/example/new-parent/child/x', isMoved: true, isNew: false },
+            { nodeAddress: 'content-a', dimensions: '', nodePath: '/sites/example/new-parent/child/x', isMoved: true, isNew: false },
             true,
             new Set(),
         );
         const unchecked = toggleChange(
             pages,
-            { contextPath: 'content-a', nodePath: '/sites/example/new-parent/child/x', isMoved: true, isNew: false },
+            { nodeAddress: 'content-a', dimensions: '', nodePath: '/sites/example/new-parent/child/x', isMoved: true, isNew: false },
             false,
             checked,
         );
@@ -93,11 +93,11 @@ describe('selection propagation', () => {
     });
 
     it('matches whole path segments and stays inside the dimensions of the change', () => {
-        const page = (nodePath: string, contextPath: string): SelectablePage => ({
+        const page = (nodePath: string, nodeAddress: string): SelectablePage => ({
             nodePath,
             isNew: true,
             isMoved: false,
-            changes: [{ contextPath }],
+            changes: [{ nodeAddress, dimensions: nodeAddress.slice(-2) }],
         });
         const variants = [
             page('/sites/example/news', '/sites/example/news@user-admin;language=en'),
@@ -107,7 +107,7 @@ describe('selection propagation', () => {
         const selection = toggleChange(
             variants,
             {
-                contextPath: '/sites/example/newsletter/main/text@user-admin;language=en',
+                nodeAddress: '/sites/example/newsletter/main/text@user-admin;language=en', dimensions: 'en',
                 nodePath: '/sites/example/newsletter/main/text',
                 isNew: true,
                 isMoved: false,
@@ -148,8 +148,8 @@ describe('selection propagation', () => {
         const page = {
             ...editedPage,
             changes: [
-                { contextPath: '/child@user-admin;language=de' },
-                { contextPath: '/child/main/text@user-admin;language=de' },
+                { nodeAddress: '/child@user-admin;language=de', dimensions: 'de' },
+                { nodeAddress: '/child/main/text@user-admin;language=de', dimensions: 'de' },
             ],
         };
         deepStrictEqual(

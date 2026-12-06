@@ -15,12 +15,12 @@ export const POPUP_RESULT_MESSAGE_TYPE = 'workspace-review:result';
 /** One published or discarded change, described by the server. */
 export interface PopupChange {
     nodeIdentifier: string;
-    contextPath: string;
+    nodeAddress: string;
     nodePath: string;
     nodeType: string;
     label: string;
     removed: boolean;
-    dimensions: Record<string, string[]>;
+    dimensions: Record<string, string>;
     documentIdentifier: string | null;
     documentPath: string | null;
     documentLabel: string | null;

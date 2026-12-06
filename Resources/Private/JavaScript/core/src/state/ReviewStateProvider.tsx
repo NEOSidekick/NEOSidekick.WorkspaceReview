@@ -36,7 +36,7 @@ export interface ReviewActions {
     setShortcutsOpen(open: boolean): void;
     showChangeInList(changeId: string): void;
     clearHighlight(): void;
-    runSingleAction(contextPath: string, action: PublishingAction): void;
+    runSingleAction(nodeAddress: string, action: PublishingAction): void;
     clearSingleAction(): void;
 }
 
@@ -111,8 +111,8 @@ export function ReviewStateProvider({
             clearHighlight() {
                 dispatch({ type: 'clearHighlight' });
             },
-            runSingleAction(contextPath, action) {
-                dispatch({ type: 'setSingleAction', singleAction: { contextPath, action } satisfies SingleAction });
+            runSingleAction(nodeAddress, action) {
+                dispatch({ type: 'setSingleAction', singleAction: { nodeAddress, action } satisfies SingleAction });
             },
             clearSingleAction() {
                 dispatch({ type: 'setSingleAction', singleAction: null });

@@ -1,12 +1,9 @@
 import * as React from 'react';
-import { Button, Icon } from '@neos-project/react-ui-components';
+import { Icon } from '@neos-project/react-ui-components';
 import {
     PAGE_ATTRIBUTE,
-    POST_HELPER_FORM_ID,
-    appendQueryArgument,
     focusOpener,
     openerTargetName,
-    pageContextPath,
     useIntl,
     useReviewActions,
     useReviewData,
@@ -29,10 +26,9 @@ interface PageSectionProps {
 export function PageSection({ page, pageIndex }: PageSectionProps) {
     const translate = useIntl();
     const actions = useReviewActions();
-    const { uris, features, isPopup } = useReviewData();
+    const { features, isPopup } = useReviewData();
     const { collapsed, viewMode } = useReviewState();
     const isCollapsed = collapsed[page.id] === true;
-    const contextPath = pageContextPath(page);
     const markers = { [PAGE_ATTRIBUTE]: pageIndex };
 
     return (
@@ -62,20 +58,18 @@ export function PageSection({ page, pageIndex }: PageSectionProps) {
                             />
                         </a>
                     )}
-                    {!page.isRemoved && contextPath && (
-                        <Button
-                            type="submit"
-                            style="lighter"
-                            form={POST_HELPER_FORM_ID}
-                            formAction={appendQueryArgument(uris.rebase, 'moduleArguments[targetNode]', contextPath)}
+                    {!page.isRemoved && page.editUri && (
+                        <a
+                            className={styles.iconLink}
+                            href={page.editUri}
                             onClick={
                                 isPopup
-                                    ? (event: React.MouseEvent<HTMLButtonElement>) => {
+                                    ? (event: React.MouseEvent<HTMLAnchorElement>) => {
                                           // The editor opens in the window that opened the
                                           // popup, not in the popup itself.
                                           const target = openerTargetName();
                                           if (!target) return;
-                                          event.currentTarget.formTarget = target;
+                                          event.currentTarget.target = target;
                                           focusOpener();
                                       }
                                     : undefined
@@ -83,7 +77,7 @@ export function PageSection({ page, pageIndex }: PageSectionProps) {
                             title={translate('actions.editPage', 'Edit the page')}
                         >
                             <Icon icon="pencil-alt" label={translate('actions.editPage', 'Edit the page')} />
-                        </Button>
+                        </a>
                     )}
                 </div>
                 <button

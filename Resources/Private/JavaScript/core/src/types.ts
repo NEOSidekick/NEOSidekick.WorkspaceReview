@@ -50,7 +50,10 @@ export interface PropertyChange {
 export interface NodeChange {
     id: string;
     identifier: string;
-    contextPath: string;
+    /** The serialized node address, the value of the moduleArguments[nodes][] checkbox. */
+    nodeAddress: string;
+    /** The hash of the node's dimension space point. */
+    dimensions: string;
     nodePath: string;
     label: string;
     typeLabel: string;
@@ -74,6 +77,7 @@ export interface ChangedPage {
     previewUri: string | null;
     basePreviewUri: string | null;
     openUri: string | null;
+    editUri: string | null;
     changes: NodeChange[];
 }
 
@@ -114,7 +118,6 @@ export interface FeatureFlags {
 
 /** Server-built URIs handed to the client through data attributes. */
 export interface ModuleUris {
-    rebase: string;
     publishWorkspace: string;
     discardWorkspace: string;
     /** The review of the whole workspace, without a document filter. */
