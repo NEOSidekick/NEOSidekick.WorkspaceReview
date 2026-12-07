@@ -92,4 +92,8 @@ button.back {
         line-height: 20px;
         white-space: normal;
     }
+
+    .footer .buttonPlaceholder {
+        flex: 1 1 auto;
+    }
 }

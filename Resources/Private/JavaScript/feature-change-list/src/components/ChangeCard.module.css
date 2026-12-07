@@ -26,6 +26,15 @@
     border-left-color: var(--theme-green);
 }
 
+/* A card of the loading skeleton: no status yet, and nothing to point at. */
+.placeholder {
+    border-left-color: var(--review-card-border);
+}
+
+.placeholder:hover {
+    background: var(--review-card-background);
+}
+
 .deleted {
     border-left-color: var(--theme-warning);
 }
