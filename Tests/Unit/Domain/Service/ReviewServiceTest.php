@@ -237,6 +237,33 @@ class ReviewServiceTest extends UnitTestCase
     }
 
     /**
+     * Changes in two sections share the sections' parent: its children's
+     * labels are rendered once, not again for every change.
+     *
+     * @test
+     */
+    public function buildAncestorsRendersTheLabelsOfAParentsChildrenOnce(): void
+    {
+        $page = $this->createTreeNode('page', 'Home', 'Neos.Neos:Document');
+        $main = $this->createTreeNode('main', 'Main', 'Neos.Neos:ContentCollection', $page);
+        $first = $this->createTreeNode('section1', 'FAQ', 'Neos.Neos:Content', $main);
+        $second = $this->createTreeNode('section2', 'Team', 'Neos.Neos:Content', $main);
+        $firstEntry = $this->createTreeNode('entry1', 'Question', 'Neos.Neos:Content', $first);
+        $secondEntry = $this->createTreeNode('entry2', 'Member', 'Neos.Neos:Content', $second);
+        $this->setChildren($page, [$main]);
+        $this->setChildren($main, [$first, $second]);
+        $this->setChildren($first, [$firstEntry]);
+        $this->setChildren($second, [$secondEntry]);
+
+        $service = $this->createAncestorService();
+        $service->buildAncestors($firstEntry);
+        $service->buildAncestors($secondEntry);
+
+        // Once for the path of the first entry, once among the siblings.
+        self::assertSame(2, $this->labelReads['section1']);
+    }
+
+    /**
      * The site node is a changed document whose parent is the sites root,
      * which is no content, so it has no path.
      *
@@ -288,6 +315,9 @@ class ReviewServiceTest extends UnitTestCase
     /** @var array<string, NodeInterface[]> */
     private array $children = [];
 
+    /** @var array<string, int> */
+    private array $labelReads = [];
+
     private function createTreeNode(string $identifier, string $label, string $type, ?NodeInterface $parent = null): NodeInterface
     {
         $nodeType = $this->createMock(NodeType::class);
@@ -297,7 +327,11 @@ class ReviewServiceTest extends UnitTestCase
 
         $node = $this->createMock(NodeInterface::class);
         $node->method('getIdentifier')->willReturn($identifier);
-        $node->method('getLabel')->willReturn($label);
+        $node->method('getContextPath')->willReturn('/' . $identifier . '@user-admin');
+        $node->method('getLabel')->willReturnCallback(function () use ($identifier, $label): string {
+            $this->labelReads[$identifier] = ($this->labelReads[$identifier] ?? 0) + 1;
+            return $label;
+        });
         $node->method('getNodeType')->willReturn($nodeType);
         $node->method('getParent')->willReturn($parent);
         $node->method('getChildNodes')->willReturnCallback(fn(): array => $this->children[$identifier] ?? []);
