@@ -105,11 +105,16 @@ class ReviewService
      */
     protected $propertyLabelService;
 
+    /** @var array<string, array<string, string>> the children's labels per parent, for the review being built */
+    protected array $siblingLabelsByParent = [];
+
     /**
      * @return array<string, mixed> a Workspace as the SDL describes it
      */
     public function build(Workspace $workspace, ReviewContext $context): array
     {
+        // The service is a singleton; a review reads the content as it is now.
+        $this->siblingLabelsByParent = [];
         $baseWorkspace = $workspace->getBaseWorkspace();
 
         return [
@@ -288,12 +293,7 @@ class ReviewService
             }
 
             $nodeRef = $this->buildNodeRef($current);
-            $sameLabelIdentifiers = [];
-            foreach ($siblings as $sibling) {
-                if ($this->propertyLabelService->cleanLabel((string)$sibling->getLabel()) === $nodeRef['label']) {
-                    $sameLabelIdentifiers[] = $sibling->getIdentifier();
-                }
-            }
+            $sameLabelIdentifiers = array_map('strval', array_keys($this->siblingLabels($parent, $siblings), $nodeRef['label'], true));
             $position = array_search($current->getIdentifier(), $sameLabelIdentifiers, true);
             $ancestors[] = [
                 'node' => $nodeRef,
@@ -303,6 +303,27 @@ class ReviewService
             ];
         }
         return array_reverse($ancestors);
+    }
+
+    /**
+     * The labels of a parent's children by their identifier, rendered once per
+     * review: in a page with many sections, changes in each of them share
+     * their parents.
+     *
+     * @param NodeInterface[] $siblings
+     * @return array<string, string>
+     */
+    protected function siblingLabels(NodeInterface $parent, array $siblings): array
+    {
+        $contextPath = $parent->getContextPath();
+        if (!isset($this->siblingLabelsByParent[$contextPath])) {
+            $labels = [];
+            foreach ($siblings as $sibling) {
+                $labels[$sibling->getIdentifier()] = $this->propertyLabelService->cleanLabel((string)$sibling->getLabel());
+            }
+            $this->siblingLabelsByParent[$contextPath] = $labels;
+        }
+        return $this->siblingLabelsByParent[$contextPath];
     }
 
     /**
