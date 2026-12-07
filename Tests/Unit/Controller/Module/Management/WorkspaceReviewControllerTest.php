@@ -265,6 +265,138 @@ class WorkspaceReviewControllerTest extends UnitTestCase
     }
 
     /**
+     * @return array<string, array{mixed, string|null}>
+     */
+    public static function reviewLinkWorkspaces(): array
+    {
+        return [
+            'no workspace' => [null, 'missing'],
+            'an empty name' => ['', 'missing'],
+            'a blank name' => ['  ', 'missing'],
+            'a list instead of a name' => [['review'], 'missing'],
+            'a workspace that does not exist' => ['gone', 'notReviewable'],
+            'a name no workspace can have' => ['Not A Name', 'notReviewable'],
+            'the live workspace' => ['live', 'notReviewable'],
+            'a workspace the user may not review' => ['foreign', 'notReviewable'],
+            'a reviewable workspace' => ['review', null],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('reviewLinkWorkspaces')]
+    public function aReviewLinkLeadsToTheReviewOnlyWithAWorkspaceTheUserMayReview(mixed $argument, ?string $expectedReason): void
+    {
+        $controller = $this->createControllerForReviewLinks($argument);
+
+        try {
+            $controller->initializeShowActionForTest();
+            $forwarded = null;
+        } catch (ForwardedForTest $forward) {
+            $forwarded = [$forward->actionName, $forward->arguments];
+        }
+
+        self::assertSame(
+            $expectedReason === null ? null : ['unavailable', ['reason' => $expectedReason, 'presentation' => 'popup']],
+            $forwarded
+        );
+    }
+
+    /**
+     * @return array<string, array{string, string|null, int, string, string}>
+     */
+    public static function unavailableCases(): array
+    {
+        return [
+            'missing workspace' => ['missing', null, 400, 'missing', ''],
+            'missing workspace in a popup' => ['missing', 'popup', 400, 'missing', 'popup'],
+            'unreviewable workspace' => ['notReviewable', null, 404, 'notReviewable', ''],
+            'unreviewable workspace in a popup' => ['notReviewable', 'popup', 404, 'notReviewable', 'popup'],
+            'an unknown reason reads as unreviewable' => ['workspace user-b is private', 'other', 404, 'notReviewable', ''],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('unavailableCases')]
+    public function anUnavailableReviewTellsWhyWithoutNamingTheWorkspace(
+        string $reason,
+        ?string $presentation,
+        int $expectedStatus,
+        string $expectedReason,
+        string $expectedPresentation
+    ): void {
+        $controller = $this->createControllerForReviewLinks(null);
+        $response = new ActionResponse();
+        $view = $this->createMock(ViewInterface::class);
+        $view->expects(self::once())->method('assignMultiple')->with([
+            'reason' => $expectedReason,
+            'presentation' => $expectedPresentation,
+            'indexUri' => 'uri:workspace-list',
+        ]);
+        $this->inject($controller, 'response', $response);
+        $this->inject($controller, 'view', $view);
+
+        $controller->unavailableAction($reason, $presentation);
+
+        self::assertSame($expectedStatus, $response->getStatusCode());
+    }
+
+    /**
+     * A controller whose content repository knows the workspaces "review"
+     * (reviewable) and "foreign" (not reviewable) on top of "live", and that
+     * throws where it would forward. The request is opened as a popup.
+     */
+    private function createControllerForReviewLinks(mixed $workspaceArgument): WorkspaceReviewController
+    {
+        $workspaces = [
+            'review' => $this->createWorkspace('review'),
+            'foreign' => $this->createWorkspace('foreign'),
+            'live' => Workspace::create(WorkspaceName::forLive(), null, ContentStreamId::fromString('live'), WorkspaceStatus::UP_TO_DATE, false),
+        ];
+        $readModel = $this->createMock(ContentGraphReadModelInterface::class);
+        $readModel->method('findWorkspaceByName')->willReturnCallback(static fn(WorkspaceName $name): ?Workspace => $workspaces[$name->value] ?? null);
+        $contentRepository = self::createTestContentRepository(['contentGraphReadModel' => $readModel]);
+        $workspaceAccessService = $this->createMock(WorkspaceAccessService::class);
+        $workspaceAccessService->method('canReview')
+            ->willReturnCallback(static fn(ContentRepositoryId $id, WorkspaceName $name): bool => $name->value !== 'foreign');
+        $arguments = ['presentation' => 'popup'];
+        if ($workspaceArgument !== null) {
+            $arguments['workspace'] = $workspaceArgument;
+        }
+        $request = $this->createMock(ActionRequest::class);
+        $request->method('getHttpRequest')->willReturn(
+            SiteDetectionResult::create(SiteNodeName::fromString('site'), ContentRepositoryId::fromString('default'))
+                ->storeInRequest(new ServerRequest('GET', 'http://localhost/neos/management/workspace-review'))
+        );
+        $request->method('hasArgument')->willReturnCallback(static fn(string $name): bool => array_key_exists($name, $arguments));
+        $request->method('getArgument')->willReturnCallback(static fn(string $name): mixed => $arguments[$name]);
+
+        $controller = new class extends WorkspaceReviewController {
+            public function __construct()
+            {
+            }
+
+            public function initializeShowActionForTest(): void
+            {
+                $this->initializeShowAction();
+            }
+
+            protected function forward(string $actionName, ?string $controllerName = null, ?string $packageKey = null, array $arguments = []): never
+            {
+                throw new ForwardedForTest($actionName, $arguments);
+            }
+
+            protected function buildWorkspaceListUri(): string
+            {
+                return 'uri:workspace-list';
+            }
+        };
+        $this->inject($controller, 'contentRepositoryRegistry', self::createTestContentRepositoryRegistry($contentRepository));
+        $this->inject($controller, 'workspaceAccessService', $workspaceAccessService);
+        $this->inject($controller, 'request', $request);
+        return $controller;
+    }
+
+    /**
      * A controller whose collaborators beyond the access check all throw
      * $actionRan, so a test tells "denied" from "the action went ahead". The
      * content repository knows the workspace "review" on top of "live".
@@ -373,5 +505,16 @@ class WorkspaceReviewControllerTest extends UnitTestCase
         };
         $this->inject($controller, 'response', new ActionResponse());
         return $controller;
+    }
+}
+
+/**
+ * Thrown by the test controller where the real one forwards, which never returns.
+ */
+final class ForwardedForTest extends \RuntimeException
+{
+    public function __construct(public readonly string $actionName, public readonly array $arguments)
+    {
+        parent::__construct('Forwarded to ' . $actionName);
     }
 }
