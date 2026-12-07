@@ -127,6 +127,8 @@ export function ReviewStateProvider({
             setSubtree(next) {
                 setSubtreeState(next);
                 dispatch({ type: 'setActivePage', index: 0 });
+                // A selection of the subtree left would be posted with the next action, unseen.
+                dispatch({ type: 'setSelection', selection: new Set<string>() });
                 // The URL follows without a reload, so a reload or a bookmark keeps the filter.
                 const url = new URL(window.location.href);
                 if (next) url.searchParams.set(SUBTREE_ARGUMENT, next);
