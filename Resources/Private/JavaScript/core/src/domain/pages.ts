@@ -57,9 +57,12 @@ export function collectTreeRows(workspace: Workspace | null | undefined, withSit
     return rows;
 }
 
-/** The number of Neos sites with changes; the subtree filter is offered from two on. */
+/**
+ * The number of Neos sites with changes; the subtree filter is offered from
+ * two on. Sites are told apart by their root, as two may share a name.
+ */
 export function countChangedSites(rows: TreeRow[]): number {
-    return new Set(rows.filter((row) => row.page).map((row) => row.siteName)).size;
+    return new Set(rows.flatMap((row) => (row.page ? [row.page.breadcrumb[0]?.nodePath ?? ''] : []))).size;
 }
 
 /** A Neos site of the review, as the site dropdown offers it. */

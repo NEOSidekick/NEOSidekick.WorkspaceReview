@@ -284,6 +284,9 @@ describe('page order helpers', () => {
         );
         strictEqual(countChangedSites(rows), 2);
         strictEqual(countChangedSites(collectTreeRows(workspace)), 1);
+        const sameName = rows.map((row) => (row.siteName === 'second' ? { ...row, siteName: 'example' } : row));
+        // Two Neos sites may share their name.
+        strictEqual(countChangedSites(sameName), 2);
         deepStrictEqual(collectSiteRoots(rows), [
             // Each dimension variant is a node address of its own.
             { nodePath: '/sites/example', siteName: 'example', changeCount: 3 },
