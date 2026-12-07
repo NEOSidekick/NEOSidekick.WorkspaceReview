@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Button, Icon } from '@neos-project/react-ui-components';
 import { Dialog, useIntl } from '@neosidekick/workspace-review-core';
 
-/** Explains what Neos 9 publishes or discards: the selected nodes only, never their nested content. */
+/** Explains what Neos 9 publishes or discards: the selected nodes in all their variants, without their nested content. */
 export function ActionScopeInfo() {
     const translate = useIntl();
     const [isOpen, setIsOpen] = useState(false);
@@ -29,7 +29,7 @@ export function ActionScopeInfo() {
                 <p>
                     {translate(
                         'actions.scopeContent',
-                        'Neos publishes or discards exactly the selected changes: a page or content element without its nested content and without its child pages. Discarding removes newly created pages and content elements.',
+                        'Neos publishes or discards each selected page or content element as a whole, in every language variant with changes, but without its nested content and without its child pages. Publishing the deletion of a page or content element also deletes its nested content and child pages. Discarding removes newly created pages and content elements.',
                     )}
                 </p>
                 <p>

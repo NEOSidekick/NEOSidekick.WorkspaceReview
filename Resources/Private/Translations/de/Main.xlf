@@ -534,13 +534,25 @@
                 <source>These pages have no unpublished changes.</source>
                 <target>Diese Seiten haben keine unveröffentlichten Änderungen.</target>
             </trans-unit>
+            <trans-unit id="actions.confirmDiscardAll" xml:space="preserve">
+                <source>Really discard every change in “{0}”?</source>
+                <target>Wirklich alle Änderungen in „{0}“ verwerfen?</target>
+            </trans-unit>
+            <trans-unit id="actions.confirmDiscardSelected" xml:space="preserve">
+                <source>Really discard the selected changes in “{0}”?</source>
+                <target>Ausgewählte Änderungen in „{0}“ wirklich verwerfen?</target>
+            </trans-unit>
+            <trans-unit id="actions.confirmDiscardShown" xml:space="preserve">
+                <source>Really discard all {0} shown changes in “{1}”?</source>
+                <target>Wirklich alle {0} angezeigten Änderungen in „{1}“ verwerfen?</target>
+            </trans-unit>
             <trans-unit id="actions.scopeHelp" xml:space="preserve">
                 <source>What will be published or discarded?</source>
                 <target>Was wird veröffentlicht oder verworfen?</target>
             </trans-unit>
             <trans-unit id="actions.scopeContent" xml:space="preserve">
-                <source>Neos publishes or discards exactly the selected changes: a page or content element without its nested content and without its child pages. Discarding removes newly created pages and content elements.</source>
-                <target>Neos veröffentlicht oder verwirft genau die ausgewählten Änderungen: eine Seite oder ein Inhaltselement ohne seine verschachtelten Inhalte und ohne seine Unterseiten. Beim Verwerfen werden neu erstellte Seiten und Inhaltselemente entfernt.</target>
+                <source>Neos publishes or discards each selected page or content element as a whole, in every language variant with changes, but without its nested content and without its child pages. Publishing the deletion of a page or content element also deletes its nested content and child pages. Discarding removes newly created pages and content elements.</source>
+                <target>Neos veröffentlicht oder verwirft jede ausgewählte Seite und jedes ausgewählte Inhaltselement als Ganzes, in jeder geänderten Sprachvariante, aber ohne seine verschachtelten Inhalte und ohne seine Unterseiten. Wird das Löschen einer Seite oder eines Inhaltselements veröffentlicht, werden auch seine verschachtelten Inhalte und Unterseiten gelöscht. Beim Verwerfen werden neu erstellte Seiten und Inhaltselemente entfernt.</target>
             </trans-unit>
             <trans-unit id="actions.scopeSelection" xml:space="preserve">
                 <source>To act on a whole page, select the page instead of single changes. Publishing also adds new or moved parent pages to the selection; discarding does not.</source>
