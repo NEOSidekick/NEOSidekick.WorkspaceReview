@@ -6,7 +6,9 @@ namespace NEOSidekick\WorkspaceReview\Tests\Unit\Controller\Module\Management;
 
 use Neos\ContentRepository\Domain\Model\NodeInterface;
 use Neos\ContentRepository\Domain\Model\Workspace;
+use Neos\ContentRepository\Domain\Repository\WorkspaceRepository;
 use Neos\Flow\Mvc\ActionRequest;
+use Neos\Flow\Mvc\ActionResponse;
 use Neos\Flow\Mvc\View\ViewInterface;
 use Neos\Flow\Property\PropertyMapper;
 use Neos\Flow\Property\PropertyMappingConfiguration;
@@ -402,6 +404,169 @@ class WorkspacesControllerTest extends UnitTestCase
             'discardNode' => $controller->discardNodeAction($foreignNode, $reviewedWorkspace),
             'publishNode' => $controller->publishNodeAction($foreignNode, $reviewedWorkspace),
         };
+    }
+
+    /**
+     * @return array<string, array{mixed, string|null}>
+     */
+    public static function reviewLinkWorkspaces(): array
+    {
+        return [
+            'no workspace' => [null, 'missing'],
+            'an empty name' => ['', 'missing'],
+            'a blank name' => ['  ', 'missing'],
+            'an empty identity' => [['__identity' => ''], 'missing'],
+            'an identity that is no name' => [['__identity' => ['nested']], 'missing'],
+            'properties without identity' => [['name' => 'readable'], 'missing'],
+            'a workspace that does not exist' => ['gone', 'notReviewable'],
+            'a workspace the user may not read' => ['foreign', 'notReviewable'],
+            'the identity of a workspace the user may not read' => [['__identity' => 'foreign'], 'notReviewable'],
+            'a readable workspace by name' => ['readable', null],
+            'a readable workspace by identity' => [['__identity' => 'readable'], null],
+            'a managed workspace' => [['__identity' => 'managed'], null],
+        ];
+    }
+
+    /**
+     * @test
+     * @dataProvider reviewLinkWorkspaces
+     * @param mixed $argument
+     */
+    public function aReviewLinkLeadsToTheReviewOnlyWithAWorkspaceTheUserMayReview($argument, ?string $expectedReason): void
+    {
+        $controller = $this->createControllerForReviewLinks($argument);
+        $controller->initializeShowActionForTest();
+
+        self::assertSame(
+            $expectedReason === null ? null : ['unavailable', ['reason' => $expectedReason, 'presentation' => 'popup']],
+            $controller->forwardedForTest
+        );
+    }
+
+    /**
+     * @test
+     */
+    public function aWorkspaceAlreadyMappedToAnObjectIsCheckedLikeItsName(): void
+    {
+        $controller = $this->createControllerForReviewLinks(null);
+        self::assertNull($controller->unavailableReasonForTest($controller->workspacesForTest['readable']));
+        self::assertSame('notReviewable', $controller->unavailableReasonForTest($controller->workspacesForTest['foreign']));
+    }
+
+    /**
+     * @return array<string, array{string, string|null, int, string, string}>
+     */
+    public static function unavailableCases(): array
+    {
+        return [
+            'missing workspace' => ['missing', null, 400, 'missing', ''],
+            'missing workspace in a popup' => ['missing', 'popup', 400, 'missing', 'popup'],
+            'unreviewable workspace' => ['notReviewable', null, 404, 'notReviewable', ''],
+            'unreviewable workspace in a popup' => ['notReviewable', 'popup', 404, 'notReviewable', 'popup'],
+            'an unknown reason reads as unreviewable' => ['workspace user-b is private', 'other', 404, 'notReviewable', ''],
+        ];
+    }
+
+    /**
+     * @test
+     * @dataProvider unavailableCases
+     */
+    public function anUnavailableReviewTellsWhyWithoutNamingTheWorkspace(
+        string $reason,
+        ?string $presentation,
+        int $expectedStatus,
+        string $expectedReason,
+        string $expectedPresentation
+    ): void {
+        $controller = $this->createControllerForReviewLinks(null);
+        $response = new ActionResponse();
+        $view = $this->createMock(ViewInterface::class);
+        $view->expects(self::once())->method('assignMultiple')->with([
+            'reason' => $expectedReason,
+            'presentation' => $expectedPresentation,
+            'indexUri' => 'uri:index',
+        ]);
+        $this->inject($controller, 'response', $response);
+        $this->inject($controller, 'view', $view);
+
+        $controller->unavailableAction($reason, $presentation);
+
+        self::assertSame($expectedStatus, $response->getStatusCode());
+    }
+
+    /**
+     * A controller that resolves the workspaces "readable", "managed" and
+     * "foreign" (neither readable nor managed) and records where it forwards
+     * to instead of forwarding. The request is opened as a popup.
+     *
+     * @param mixed $workspaceArgument
+     */
+    private function createControllerForReviewLinks($workspaceArgument): WorkspacesController
+    {
+        $workspaces = [];
+        foreach (['readable', 'managed', 'foreign'] as $name) {
+            $workspaces[$name] = $this->createMock(Workspace::class);
+            $workspaces[$name]->method('getName')->willReturn($name);
+        }
+        $workspaceRepository = $this->getMockBuilder(WorkspaceRepository::class)
+            ->disableOriginalConstructor()
+            ->addMethods(['findOneByName'])
+            ->getMock();
+        $workspaceRepository->method('findOneByName')
+            ->willReturnCallback(static fn (string $name): ?Workspace => $workspaces[$name] ?? null);
+        $userService = $this->createMock(UserService::class);
+        $userService->method('currentUserCanReadWorkspace')
+            ->willReturnCallback(static fn (Workspace $workspace): bool => $workspace === $workspaces['readable']);
+        $userService->method('currentUserCanManageWorkspace')
+            ->willReturnCallback(static fn (Workspace $workspace): bool => $workspace === $workspaces['managed']);
+        $arguments = ['presentation' => 'popup'];
+        if ($workspaceArgument !== null) {
+            $arguments['workspace'] = $workspaceArgument;
+        }
+        $request = $this->createMock(ActionRequest::class);
+        $request->method('hasArgument')->willReturnCallback(static fn (string $name): bool => array_key_exists($name, $arguments));
+        $request->method('getArgument')->willReturnCallback(static fn (string $name) => $arguments[$name]);
+
+        $controller = new class extends WorkspacesController {
+            /** @var array{string, array}|null */
+            public $forwardedForTest = null;
+
+            /** @var array<string, Workspace> */
+            public $workspacesForTest = [];
+
+            public function __construct()
+            {
+            }
+
+            public function initializeShowActionForTest(): void
+            {
+                $this->initializeShowAction();
+            }
+
+            /**
+             * @param mixed $argument
+             */
+            public function unavailableReasonForTest($argument): ?string
+            {
+                return $this->unavailableReason($argument);
+            }
+
+            protected function forward($actionName, $controllerName = null, $packageKey = null, array $arguments = [])
+            {
+                $this->forwardedForTest = [$actionName, $arguments];
+            }
+
+            protected function buildModuleUri(string $actionName, array $arguments): string
+            {
+                return 'uri:' . $actionName;
+            }
+        };
+        $controller->workspacesForTest = $workspaces;
+        $this->inject($controller, 'workspaceRepository', $workspaceRepository);
+        $this->inject($controller, 'userService', $userService);
+        $this->inject($controller, 'request', $request);
+
+        return $controller;
     }
 
     /**

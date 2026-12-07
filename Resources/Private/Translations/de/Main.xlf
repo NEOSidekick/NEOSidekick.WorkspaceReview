@@ -626,6 +626,18 @@
                 <source>There are no unpublished changes on {0} or its subpages.</source>
                 <target>Auf {0} und den Unterseiten gibt es keine unveröffentlichten Änderungen.</target>
             </trans-unit>
+            <trans-unit id="unavailable.title" xml:space="preserve">
+                <source>Review not available</source>
+                <target>Review nicht verfügbar</target>
+            </trans-unit>
+            <trans-unit id="unavailable.missing" xml:space="preserve">
+                <source>This review link is incomplete. It does not say which workspace to review.</source>
+                <target>Dieser Review-Link ist unvollständig. Es fehlt der Workspace, dessen Änderungen geprüft werden sollen.</target>
+            </trans-unit>
+            <trans-unit id="unavailable.notReviewable" xml:space="preserve">
+                <source>The workspace in this link does not exist, or you are not allowed to read it.</source>
+                <target>Der Workspace aus diesem Link existiert nicht, oder du darfst ihn nicht lesen.</target>
+            </trans-unit>
         </body>
     </file>
 </xliff>

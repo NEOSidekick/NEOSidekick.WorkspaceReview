@@ -1,0 +1,45 @@
+{namespace neos=Neos\Neos\ViewHelpers}
+<f:layout name="BackendSubModule" />
+
+<f:section name="subtitle">
+</f:section>
+
+<f:section name="content">
+
+	<f:comment>The same chrome as the review in popup mode, see Show.html.</f:comment>
+	<f:if condition="{presentation} == 'popup'">
+		<style>
+			#neos-top-bar, .neos-breadcrumb, #neos-application .neos-menu { display: none !important; }
+			.neos-module-wrap { padding: 24px 24px 24px 24px !important; }
+			.neos-module-wrap .neos-footer { margin: 24px -24px -24px !important; }
+		</style>
+	</f:if>
+
+	<f:comment>Names no workspace: the message is the same whether the
+	workspace does not exist or the user may not read it.</f:comment>
+	<legend>{neos:backend.translate(id: 'unavailable.title', value: 'Review not available', source: 'Main', package: 'NEOSidekick.WorkspaceReview')}</legend>
+	<p>
+		<f:if condition="{reason} == 'missing'">
+			<f:then>{neos:backend.translate(id: 'unavailable.missing', value: 'This review link is incomplete. It does not say which workspace to review.', source: 'Main', package: 'NEOSidekick.WorkspaceReview')}</f:then>
+			<f:else>{neos:backend.translate(id: 'unavailable.notReviewable', value: 'The workspace in this link does not exist, or you are not allowed to read it.', source: 'Main', package: 'NEOSidekick.WorkspaceReview')}</f:else>
+		</f:if>
+	</p>
+	<div class="neos-footer">
+		<div class="pull-left">
+			<f:if condition="{presentation} == 'popup'">
+				<f:then>
+					<f:comment>Closed by the review bundle like the popup of a
+					workspace without changes. With no results there is nothing
+					to report to the window that opened it. A window that cannot
+					close itself goes to the workspace list.</f:comment>
+					<button type="button" class="neos-button" id="workspace-review-popup"
+							data-popup-results="[]"
+							data-uri-exit="{indexUri}">{neos:backend.translate(id: 'actions.close', value: 'Close', source: 'Main', package: 'NEOSidekick.WorkspaceReview')}</button>
+				</f:then>
+				<f:else>
+					<a href="{indexUri}" class="neos-button">{neos:backend.translate(id: 'actions.goToWorkspaces', value: 'Go to workspaces', source: 'Main', package: 'NEOSidekick.WorkspaceReview')}</a>
+				</f:else>
+			</f:if>
+		</div>
+	</div>
+</f:section>

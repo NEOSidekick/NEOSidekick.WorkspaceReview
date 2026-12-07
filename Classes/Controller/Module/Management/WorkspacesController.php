@@ -52,6 +52,15 @@ class WorkspacesController extends NeosWorkspacesController
     public const PRESENTATION_POPUP = 'popup';
 
     /**
+     * Why a review link leads to no review, see unavailableAction: it names
+     * no workspace, or one the current user cannot review. The second reason
+     * covers missing and unreadable workspaces alike, so a link cannot be
+     * used to find out which workspaces exist.
+     */
+    public const UNAVAILABLE_MISSING = 'missing';
+    public const UNAVAILABLE_NOT_REVIEWABLE = 'notReviewable';
+
+    /**
      * @Flow\Inject
      * @var PopupResultStore
      */
@@ -155,6 +164,88 @@ class WorkspacesController extends NeosWorkspacesController
         $paths[] = 'resource://Neos.Neos/Private/' . $type;
 
         return array_values(array_unique($paths));
+    }
+
+    /**
+     * Turns a review link without a reviewable workspace into the page of
+     * unavailableAction, before Flow maps the argument. Left to Flow, a link
+     * without the workspace ends in a bare "Required argument is missing" and
+     * an exception file, one with an unknown workspace in the 404 page of the
+     * website, and one with a workspace the user may not read in the same page
+     * with status 403 - which tells that the workspace exists.
+     *
+     * The module never picks a workspace itself: a link that names none, or
+     * the wrong one, is a broken link, and the person who opened it sees so.
+     *
+     * @return void
+     * @throws \Neos\Flow\Mvc\Exception\ForwardException
+     */
+    protected function initializeShowAction()
+    {
+        $reason = $this->unavailableReason(
+            $this->request->hasArgument('workspace') ? $this->request->getArgument('workspace') : null
+        );
+        if ($reason === null) {
+            return;
+        }
+        $presentation = $this->request->hasArgument('presentation') ? $this->request->getArgument('presentation') : null;
+        $this->forward('unavailable', null, null, [
+            'reason' => $reason,
+            'presentation' => is_string($presentation) ? $presentation : null,
+        ]);
+    }
+
+    /**
+     * Why the workspace argument of a review link leads to no review, or null
+     * when it names a workspace the current user may review. The argument
+     * comes as a link writes it: the name, or the name as "__identity".
+     *
+     * @param mixed $argument
+     */
+    protected function unavailableReason($argument): ?string
+    {
+        if ($argument instanceof Workspace) {
+            $name = $argument->getName();
+        } elseif (is_array($argument)) {
+            $name = $argument['__identity'] ?? null;
+        } else {
+            $name = $argument;
+        }
+        if (!is_string($name) || trim($name) === '') {
+            return self::UNAVAILABLE_MISSING;
+        }
+        $workspace = $this->workspaceRepository->findOneByName($name);
+        if (!$workspace instanceof Workspace || !$this->canReview($workspace)) {
+            return self::UNAVAILABLE_NOT_REVIEWABLE;
+        }
+
+        return null;
+    }
+
+    /**
+     * Shows why a review link leads to no review, see initializeShowAction:
+     * without the changes and without the buttons to publish or discard them,
+     * and without naming the workspace. A module page links to the workspace
+     * list; a popup offers its close button and reports nothing to the window
+     * that opened it.
+     *
+     * A link without a workspace is answered with 400. A workspace that does
+     * not exist and one the user may not read share the status 404 and the
+     * message, so the answer is the same for both.
+     *
+     * @param string $reason
+     * @param string|null $presentation
+     * @return void
+     */
+    public function unavailableAction(string $reason = self::UNAVAILABLE_NOT_REVIEWABLE, ?string $presentation = null)
+    {
+        $reason = $reason === self::UNAVAILABLE_MISSING ? self::UNAVAILABLE_MISSING : self::UNAVAILABLE_NOT_REVIEWABLE;
+        $this->response->setStatusCode($reason === self::UNAVAILABLE_MISSING ? 400 : 404);
+        $this->view->assignMultiple([
+            'reason' => $reason,
+            'presentation' => $presentation === self::PRESENTATION_POPUP ? self::PRESENTATION_POPUP : '',
+            'indexUri' => $this->buildModuleUri('index', []),
+        ]);
     }
 
     /**
@@ -376,15 +467,21 @@ class WorkspacesController extends NeosWorkspacesController
      * The rule the GraphQL API and the preview apply to the changes of a
      * workspace: readable are the user's own and the internal workspaces,
      * and a private workspace of somebody else for those who manage it.
+     */
+    protected function canReview(Workspace $workspace): bool
+    {
+        return $this->userService->currentUserCanReadWorkspace($workspace)
+            || $this->userService->currentUserCanManageWorkspace($workspace);
+    }
+
+    /**
+     * Denies an action on a workspace the user may not review, see canReview.
      *
      * @throws AccessDeniedException
      */
     protected function requireReviewAccess(Workspace $workspace): void
     {
-        if (
-            !$this->userService->currentUserCanReadWorkspace($workspace)
-            && !$this->userService->currentUserCanManageWorkspace($workspace)
-        ) {
+        if (!$this->canReview($workspace)) {
             throw new AccessDeniedException('The current user may not review workspace "' . $workspace->getName() . '".', 1765000001);
         }
     }
