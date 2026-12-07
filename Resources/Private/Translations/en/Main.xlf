@@ -399,11 +399,20 @@
             <trans-unit id="filter.noChangesOnPages" xml:space="preserve">
                 <source>These pages have no unpublished changes.</source>
             </trans-unit>
+            <trans-unit id="actions.confirmDiscardAll" xml:space="preserve">
+                <source>Really discard every change in “{0}”?</source>
+            </trans-unit>
+            <trans-unit id="actions.confirmDiscardSelected" xml:space="preserve">
+                <source>Really discard the selected changes in “{0}”?</source>
+            </trans-unit>
+            <trans-unit id="actions.confirmDiscardShown" xml:space="preserve">
+                <source>Really discard all {0} shown changes in “{1}”?</source>
+            </trans-unit>
             <trans-unit id="actions.scopeHelp" xml:space="preserve">
                 <source>What will be published or discarded?</source>
             </trans-unit>
             <trans-unit id="actions.scopeContent" xml:space="preserve">
-                <source>Neos publishes or discards exactly the selected changes: a page or content element without its nested content and without its child pages. Discarding removes newly created pages and content elements.</source>
+                <source>Neos publishes or discards each selected page or content element as a whole, in every language variant with changes, but without its nested content and without its child pages. Publishing the deletion of a page or content element also deletes its nested content and child pages. Discarding removes newly created pages and content elements.</source>
             </trans-unit>
             <trans-unit id="actions.scopeSelection" xml:space="preserve">
                 <source>To act on a whole page, select the page instead of single changes. Publishing also adds new or moved parent pages to the selection; discarding does not.</source>
