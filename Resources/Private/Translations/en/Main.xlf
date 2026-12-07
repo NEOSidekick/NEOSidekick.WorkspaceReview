@@ -450,6 +450,15 @@
             <trans-unit id="filter.noChangesInSubtree" xml:space="preserve">
                 <source>There are no unpublished changes on {0} or its subpages.</source>
             </trans-unit>
+            <trans-unit id="unavailable.title" xml:space="preserve">
+                <source>Review not available</source>
+            </trans-unit>
+            <trans-unit id="unavailable.missing" xml:space="preserve">
+                <source>This review link is incomplete. It does not say which workspace to review.</source>
+            </trans-unit>
+            <trans-unit id="unavailable.notReviewable" xml:space="preserve">
+                <source>The workspace in this link does not exist, or you are not allowed to read it.</source>
+            </trans-unit>
         </body>
     </file>
 </xliff>

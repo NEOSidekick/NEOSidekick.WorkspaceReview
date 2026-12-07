@@ -62,6 +62,15 @@ class WorkspaceReviewController extends AbstractModuleController
     public const PRESENTATION_POPUP = 'popup';
 
     /**
+     * Why a review link leads to no review, see unavailableAction: it names
+     * no workspace, or one the current user cannot review. The second reason
+     * covers missing and unreadable workspaces alike, so a link cannot be
+     * used to find out which workspaces exist.
+     */
+    public const UNAVAILABLE_MISSING = 'missing';
+    public const UNAVAILABLE_NOT_REVIEWABLE = 'notReviewable';
+
+    /**
      * @Flow\Inject
      * @var ContentRepositoryRegistry
      */
@@ -165,6 +174,75 @@ class WorkspaceReviewController extends AbstractModuleController
         if ($view instanceof AbstractTemplateView) {
             $view->getTemplatePaths()->setLayoutRootPaths(['resource://Neos.Neos/Private/Layouts']);
         }
+    }
+
+    /**
+     * Turns a review link without a reviewable workspace into the page of
+     * unavailableAction, before Flow maps the argument. Left to Flow, a link
+     * without the workspace ends in a bare "Required argument is missing",
+     * and one with a workspace that does not exist or that the user may not
+     * read in an error page with status 403 that quotes the workspace name.
+     *
+     * The module never picks a workspace itself: a link that names none, or
+     * the wrong one, is a broken link, and the person who opened it sees so.
+     *
+     * @throws \Neos\Flow\Mvc\Exception\ForwardException
+     */
+    protected function initializeShowAction(): void
+    {
+        $reason = $this->unavailableReason(
+            $this->request->hasArgument('workspace') ? $this->request->getArgument('workspace') : null
+        );
+        if ($reason === null) {
+            return;
+        }
+        $presentation = $this->request->hasArgument('presentation') ? $this->request->getArgument('presentation') : null;
+        $this->forward('unavailable', null, null, [
+            'reason' => $reason,
+            'presentation' => is_string($presentation) ? $presentation : null,
+        ]);
+    }
+
+    /**
+     * Why the workspace argument of a review link leads to no review, or null
+     * when it names a workspace the current user may review, by the rule of
+     * requireReviewAccess.
+     */
+    protected function unavailableReason(mixed $argument): ?string
+    {
+        if (!is_string($argument) || trim($argument) === '') {
+            return self::UNAVAILABLE_MISSING;
+        }
+        try {
+            $this->requireReviewAccess($this->contentRepository(), $argument);
+        } catch (AccessDeniedException) {
+            return self::UNAVAILABLE_NOT_REVIEWABLE;
+        }
+        return null;
+    }
+
+    /**
+     * Shows why a review link leads to no review, see initializeShowAction:
+     * without the changes and without the buttons to publish or discard them,
+     * and without naming the workspace. A module page links to the workspace
+     * list; a popup offers its close button and reports nothing to the window
+     * that opened it.
+     *
+     * A workspace that does not exist and one the user may not review share
+     * the message, so the answer is the same for both. The module response
+     * carries 400 for a link without a workspace and 404 otherwise, but the
+     * Neos 9 module controller renders an HTML module with status 200: only
+     * its body reaches the backend page.
+     */
+    public function unavailableAction(string $reason = self::UNAVAILABLE_NOT_REVIEWABLE, ?string $presentation = null): void
+    {
+        $reason = $reason === self::UNAVAILABLE_MISSING ? self::UNAVAILABLE_MISSING : self::UNAVAILABLE_NOT_REVIEWABLE;
+        $this->response->setStatusCode($reason === self::UNAVAILABLE_MISSING ? 400 : 404);
+        $this->view->assignMultiple([
+            'reason' => $reason,
+            'presentation' => $presentation === self::PRESENTATION_POPUP ? self::PRESENTATION_POPUP : '',
+            'indexUri' => $this->buildWorkspaceListUri(),
+        ]);
     }
 
     /**

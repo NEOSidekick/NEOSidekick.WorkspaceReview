@@ -85,6 +85,18 @@ The workspace part of a node address is ignored; the review is about the workspa
 
 After publishing or discarding selected changes, the review returns to the same pages: the arguments are kept.
 
+A review link always names its workspace. The module never picks one itself, not even the personal workspace of the person opening the link. A link that names no workspace, or one that person may not review, is a broken link, and the module says so instead of showing changes:
+
+| The link | Message |
+| --- | --- |
+| names no workspace | "This review link is incomplete. It does not say which workspace to review." |
+| names a workspace that does not exist, or `live` | "The workspace in this link does not exist, or you are not allowed to read it." |
+| names a workspace the person may not read | the same as above |
+
+A workspace can be reviewed if it has a base workspace and the person may read or manage it, the same rule the GraphQL API and the visual compare apply. The page shows neither changes nor buttons to publish or discard, and it does not name the workspace, so a link cannot reveal which workspaces exist. A module page links to the workspace list. In a popup the message appears in the popup, the close button closes it, and nothing is reported to the window that opened it. The `document`, `documents` and `subtree` arguments make no difference. The message appears in the language of the Neos backend. Someone who is not logged in is sent to the Neos login first, and back to the link afterwards.
+
+The module answers 400 for a link without a workspace and 404 otherwise. Neos 9 renders the HTML of a backend module into a page with status 200, though, so the browser receives 200 in every case.
+
 ### Review a Neos site or subtree
 
 The module argument `subtree` narrows the review to a document and all its descendant documents. Its value is the node path of that document, as the review builds it from node names, and it covers every dimension variant. A Neos site is filtered by its root:
