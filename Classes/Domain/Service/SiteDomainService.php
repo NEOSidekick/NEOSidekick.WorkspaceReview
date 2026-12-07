@@ -11,6 +11,7 @@ namespace NEOSidekick\WorkspaceReview\Domain\Service;
 use Neos\Flow\Annotations as Flow;
 use Neos\Neos\Domain\Model\Domain;
 use Neos\Neos\Domain\Model\Site;
+use Neos\Neos\Domain\Model\SiteNodeName;
 use Psr\Http\Message\UriInterface;
 
 /**
@@ -24,14 +25,22 @@ use Psr\Http\Message\UriInterface;
 class SiteDomainService
 {
     /**
-     * The URI on the primary domain of the Neos site, unchanged when the
-     * request already uses one of its domains or the site has none.
+     * The URI on the primary domain of the Neos site, unchanged when Neos
+     * resolved the request to that site or the site has no domain.
+     *
+     * Neos matches a host to a domain by its trailing labels, so a backend
+     * host such as "backend.example.org" can belong to the site of
+     * "example.org". Without the site Neos resolved, the host is compared
+     * with the site's domains as they are.
      */
-    public function onDomainOfSite(UriInterface $uri, ?Site $site, UriInterface $requestUri): UriInterface
+    public function onDomainOfSite(UriInterface $uri, ?Site $site, ?SiteNodeName $requestSite, UriInterface $requestUri): UriInterface
     {
         $primaryDomain = $site?->getPrimaryDomain();
         if ($site === null || $primaryDomain === null) {
             return $uri;
+        }
+        if ($requestSite !== null) {
+            return $site->getNodeName()->equals($requestSite) ? $uri : $this->onDomain($uri, $primaryDomain, $requestUri);
         }
         foreach ($site->getActiveDomains() as $domain) {
             /** @var Domain $domain */
@@ -40,6 +49,11 @@ class SiteDomainService
             }
         }
 
+        return $this->onDomain($uri, $primaryDomain, $requestUri);
+    }
+
+    private function onDomain(UriInterface $uri, Domain $primaryDomain, UriInterface $requestUri): UriInterface
+    {
         // The port follows the core's site URIs: the domain's own, else the request's.
         return $uri
             ->withScheme($primaryDomain->getScheme() ?: $requestUri->getScheme())
