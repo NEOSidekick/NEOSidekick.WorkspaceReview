@@ -130,8 +130,11 @@ export function useReviewShortcuts(): void {
                     event.preventDefault();
                     if (!page) return;
                     // With one page the shortcut is the toolbar switch and remembers the choice.
-                    if (pages.length === 1) actions.setViewMode(toggled(pageViewMode(state, page.id)));
-                    else actions.setPageMode(page.id, toggled(pageViewMode(state, page.id)));
+                    if (pages.length === 1) {
+                        // Like setPageMode, a collapsed page expands to show the chosen view.
+                        actions.setViewMode(toggled(pageViewMode(state, page.id)));
+                        actions.setCollapsed(page.id, false);
+                    } else actions.setPageMode(page.id, toggled(pageViewMode(state, page.id)));
                     if (!context.inSidebar) focusWithoutScroll(pageElement(context.index));
                     return;
                 default:
