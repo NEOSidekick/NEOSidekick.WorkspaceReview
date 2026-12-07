@@ -10,7 +10,7 @@ namespace NEOSidekick\WorkspaceReview\Domain\Service;
 
 use Neos\ContentRepository\Domain\Model\NodeInterface;
 use Neos\Flow\Annotations as Flow;
-use Neos\Neos\Domain\Model\Domain;
+use Neos\Neos\Domain\Repository\DomainRepository;
 use Neos\Neos\Domain\Repository\SiteRepository;
 use Psr\Http\Message\UriInterface;
 
@@ -32,8 +32,16 @@ class SiteDomainService
     protected $siteRepository;
 
     /**
-     * The URI on the primary domain of the node's Neos site, unchanged when the
-     * request already uses one of its domains or the site has none.
+     * @Flow\Inject
+     * @var DomainRepository
+     */
+    protected $domainRepository;
+
+    /**
+     * The URI on the primary domain of the node's Neos site, unchanged when
+     * Neos already resolves the request's host to that site or the site has
+     * no domain. Neos matches a host by its trailing labels as well, so a
+     * backend.example.org belongs to the site of example.org.
      */
     public function onDomainOfNodeSite(UriInterface $uri, NodeInterface $node, UriInterface $requestUri): UriInterface
     {
@@ -44,11 +52,8 @@ class SiteDomainService
         if ($primaryDomain === null) {
             return $uri;
         }
-        foreach ($site->getActiveDomains() as $domain) {
-            /** @var Domain $domain */
-            if ($domain->getHostname() === $requestUri->getHost()) {
-                return $uri;
-            }
+        if ($this->domainRepository->findOneByHost($requestUri->getHost(), true)?->getSite() === $site) {
+            return $uri;
         }
 
         // The port follows LinkingService::createSiteUri: the domain's own, else the request's.
