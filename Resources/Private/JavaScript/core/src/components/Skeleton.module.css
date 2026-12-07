@@ -1,0 +1,29 @@
+/* A tint instead of a gray of its own, so a bar reads on every background of
+   the review: the page, a sidebar and a change card. Only the content box is
+   painted: the padding reserves the room of the real content, and unlike a
+   margin it does not collapse with the margins around it. */
+.skeleton {
+    display: block;
+    flex: 0 0 auto;
+    box-sizing: content-box;
+    max-width: 100%;
+    background: rgba(255, 255, 255, 0.12);
+    background-clip: content-box;
+    animation: reviewSkeletonPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes reviewSkeletonPulse {
+    0%,
+    100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.4;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .skeleton {
+        animation: none;
+    }
+}
