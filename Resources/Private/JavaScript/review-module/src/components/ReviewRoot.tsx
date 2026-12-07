@@ -4,11 +4,15 @@ import { Button } from '@neos-project/react-ui-components';
 import {
     ReviewHeading,
     ReviewStateProvider,
+    SR_ONLY_CLASS,
     theme,
     useIntl,
     useWorkspaceQuery,
 } from '@neosidekick/workspace-review-core';
 import type { DocumentFilter, FeatureFlags, ModuleUris, PopupResult } from '@neosidekick/workspace-review-core';
+import { ChangeListSkeleton } from '@neosidekick/workspace-review-change-list';
+import { PageTreeSkeleton } from '@neosidekick/workspace-review-page-tree';
+import { PublishingFooterSkeleton } from '@neosidekick/workspace-review-publishing';
 
 import styles from './App.module.css';
 import { App } from './App';
@@ -43,9 +47,15 @@ export function ReviewRoot({
 
     if (loading) {
         return (
-            <div className={classnames(theme.workspaceReviewTheme, styles.state)}>
-                <ReviewHeading />
-                {translate('review.loading', 'Loading the changes…')}
+            <div className={classnames(theme.workspaceReviewTheme, styles.layout)} aria-busy="true">
+                <span className={SR_ONLY_CLASS} role="status">
+                    {translate('review.loading', 'Loading the changes…')}
+                </span>
+                <PageTreeSkeleton isPopup={isPopup} />
+                <ChangeListSkeleton visualCompare={features.visualCompare} />
+                <div className={styles.footer}>
+                    <PublishingFooterSkeleton />
+                </div>
             </div>
         );
     }

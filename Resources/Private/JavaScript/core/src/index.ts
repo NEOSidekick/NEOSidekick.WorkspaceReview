@@ -19,6 +19,7 @@ export type { BadgeVariant } from './components/Badge';
 export { Pill } from './components/Pill';
 export { Kbd } from './components/Kbd';
 export { SrOnly } from './components/SrOnly';
+export { Skeleton } from './components/Skeleton';
 export { HelpTip } from './components/HelpTip';
 export { ReviewHeading } from './components/ReviewHeading';
 export { ShowAllLink } from './components/ShowAllLink';
