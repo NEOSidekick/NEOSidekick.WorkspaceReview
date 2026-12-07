@@ -24,6 +24,8 @@ use Neos\Neos\Domain\Service\NodeTypeNameFactory;
 use Neos\Neos\Domain\Service\WorkspacePublishingService;
 use Neos\Neos\Domain\Service\WorkspaceService;
 use Neos\Neos\FrontendRouting\NodeUriBuilderFactory;
+use Neos\Neos\FrontendRouting\SiteDetection\SiteDetectionFailedException;
+use Neos\Neos\FrontendRouting\SiteDetection\SiteDetectionResult;
 use Neos\Neos\PendingChangesProjection\Change;
 use NEOSidekick\WorkspaceReview\GraphQL\Context\ReviewContext;
 
@@ -100,11 +102,21 @@ class ReviewService
      */
     protected $nodeTypeIconService;
 
+    /** @var array<string, Node[]> the children per parent, for the review being built */
+    protected array $childrenByParent = [];
+
+    /** @var array<string, array<string, string>> the children's labels per parent, for the review being built */
+    protected array $siblingLabelsByParent = [];
+
     /**
      * @return array<string, mixed> a Workspace as the SDL describes it
      */
     public function build(ContentRepository $contentRepository, Workspace $workspace, ReviewContext $context): array
     {
+        // The service is a singleton; a review reads the content as it is now.
+        $this->childrenByParent = [];
+        $this->siblingLabelsByParent = [];
+
         $baseWorkspaceName = $workspace->baseWorkspaceName;
 
         return [
@@ -265,7 +277,7 @@ class ReviewService
             if ($parent === null || !$isContent) {
                 break;
             }
-            $siblings = $this->nodeAccessService->children($parent);
+            $siblings = $this->childrenOf($parent);
             $isCollection = $this->isPlainContentCollection($current);
             if ($isCollection) {
                 $collections = array_filter($siblings, [$this, 'isPlainContentCollection']);
@@ -275,12 +287,7 @@ class ReviewService
             }
 
             $nodeRef = $this->buildNodeRef($current);
-            $sameLabelIds = [];
-            foreach ($siblings as $sibling) {
-                if ($this->nodeAccessService->label($sibling) === $nodeRef['label']) {
-                    $sameLabelIds[] = $sibling->aggregateId->value;
-                }
-            }
+            $sameLabelIds = array_map('strval', array_keys($this->siblingLabels($parent, $siblings), $nodeRef['label'], true));
             $position = array_search($current->aggregateId->value, $sameLabelIds, true);
             $ancestors[] = [
                 'node' => $nodeRef,
@@ -290,6 +297,42 @@ class ReviewService
             ];
         }
         return array_reverse($ancestors);
+    }
+
+    /**
+     * The children of a parent, read once per review: in a page with many
+     * sections, changes in each of them share their parents.
+     *
+     * @return Node[]
+     */
+    protected function childrenOf(Node $parent): array
+    {
+        return $this->childrenByParent[$this->parentKey($parent)] ??= $this->nodeAccessService->children($parent);
+    }
+
+    /**
+     * The labels of a parent's children by their aggregate id, rendered once
+     * per review.
+     *
+     * @param Node[] $siblings
+     * @return array<string, string>
+     */
+    protected function siblingLabels(Node $parent, array $siblings): array
+    {
+        $key = $this->parentKey($parent);
+        if (!isset($this->siblingLabelsByParent[$key])) {
+            $labels = [];
+            foreach ($siblings as $sibling) {
+                $labels[$sibling->aggregateId->value] = $this->nodeAccessService->label($sibling);
+            }
+            $this->siblingLabelsByParent[$key] = $labels;
+        }
+        return $this->siblingLabelsByParent[$key];
+    }
+
+    protected function parentKey(Node $parent): string
+    {
+        return $parent->workspaceName->value . '|' . $parent->dimensionSpacePoint->hash . '|' . $parent->aggregateId->value;
     }
 
     /**
@@ -382,8 +425,13 @@ class ReviewService
         }
         $siteNode = $this->findSiteNode($documentNode);
         $site = $siteNode?->name === null ? null : $this->siteRepository->findOneByNodeName(SiteNodeName::fromNodeName($siteNode->name));
-        $requestUri = $request->getMainRequest()->getHttpRequest()->getUri();
-        return (string)$this->siteDomainService->onDomainOfSite(new Uri($uri), $site, $requestUri);
+        $httpRequest = $request->getMainRequest()->getHttpRequest();
+        try {
+            $requestSite = SiteDetectionResult::fromRequest($httpRequest)->siteNodeName;
+        } catch (SiteDetectionFailedException $exception) {
+            $requestSite = null;
+        }
+        return (string)$this->siteDomainService->onDomainOfSite(new Uri($uri), $site, $requestSite, $httpRequest->getUri());
     }
 
     /**

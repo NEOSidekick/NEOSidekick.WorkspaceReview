@@ -178,6 +178,31 @@ class ReviewServiceTest extends UnitTestCase
     }
 
     /**
+     * Changes in many sibling sections share their parent: its children and
+     * their labels are read once, not once per change.
+     */
+    #[Test]
+    public function buildAncestorsReadsTheSiblingsOfAParentOnce(): void
+    {
+        $page = $this->createTreeNode('page', 'Page', 'Neos.Neos:Document');
+        $main = $this->createTreeNode('main', 'Main', 'Neos.Neos:ContentCollection', $page);
+        $entries = [];
+        foreach (range(1, 5) as $index) {
+            $section = $this->createTreeNode('section' . $index, 'Section', 'Neos.Neos:Content', $main);
+            $entries[] = $this->createTreeNode('entry' . $index, 'Entry', 'Neos.Neos:Content', $section);
+        }
+        $service = $this->createAncestorService();
+
+        foreach ($entries as $entry) {
+            $service->buildAncestors($entry);
+        }
+
+        self::assertSame(1, $this->childReads['main']);
+        // Once for the labels of main's children, once for the path of its own entry.
+        self::assertSame(2, $this->labelReads['section1']);
+    }
+
+    /**
      * A form keeps its fields and actions in two collections, so the path names
      * the collection an element sits in. An element directly in the page's
      * collection is top-level and has no path.
@@ -234,11 +259,23 @@ class ReviewServiceTest extends UnitTestCase
     /** @var array<string, array{node: Node, label: string, type: string, parent: ?string}> */
     private array $tree = [];
 
+    /** @var array<string, int> */
+    private array $childReads = [];
+
+    /** @var array<string, int> */
+    private array $labelReads = [];
+
     private function createTreeNode(string $identifier, string $label, string $type, ?Node $parent = null): Node
     {
         $node = self::createTestNode($identifier, nodeTypeName: $type);
         $this->tree[$identifier] = ['node' => $node, 'label' => $label, 'type' => $type, 'parent' => $parent?->aggregateId->value];
         return $node;
+    }
+
+    private function countChildRead(Node $parent): array
+    {
+        $this->childReads[$parent->aggregateId->value] = ($this->childReads[$parent->aggregateId->value] ?? 0) + 1;
+        return [];
     }
 
     private function createAncestorService(): ReviewService
@@ -251,8 +288,11 @@ class ReviewServiceTest extends UnitTestCase
         $nodeAccessService->method('isDocument')->willReturnCallback(
             static fn(Node $node): bool => $node->nodeTypeName->value === 'Neos.Neos:Document'
         );
-        $nodeAccessService->method('label')->willReturnCallback(fn(Node $node): string => $entry($node)['label']);
-        $nodeAccessService->method('children')->willReturnCallback(fn(Node $parent): array => array_values(array_map(
+        $nodeAccessService->method('label')->willReturnCallback(function (Node $node) use ($entry): string {
+            $this->labelReads[$node->aggregateId->value] = ($this->labelReads[$node->aggregateId->value] ?? 0) + 1;
+            return $entry($node)['label'];
+        });
+        $nodeAccessService->method('children')->willReturnCallback(fn(Node $parent): array => $this->countChildRead($parent) + array_values(array_map(
             static fn(array $child): Node => $child['node'],
             array_filter($this->tree, static fn(array $child): bool => $child['parent'] === $parent->aggregateId->value)
         )));
