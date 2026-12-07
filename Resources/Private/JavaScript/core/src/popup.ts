@@ -7,6 +7,8 @@
  * the popup and closes the popup once nothing is left to review.
  */
 
+import { SUBTREE_ARGUMENT } from './constants';
+
 export const POPUP_PRESENTATION = 'popup';
 
 /** The `type` of every message the popup posts to the window that opened it. */
@@ -115,8 +117,20 @@ export function reportPopupResults(results: PopupResult[], remainingInScope: num
 export function closePopup(exitUri: string): void {
     window.close();
     window.setTimeout(() => {
-        if (!window.closed && exitUri) window.location.href = exitUri;
+        if (!window.closed && exitUri) window.location.href = withCurrentSubtree(exitUri, window.location.href);
     }, 300);
+}
+
+/**
+ * The exit URI is built with the subtree the review was opened with; the
+ * client switches it since and keeps it in the current URL.
+ */
+export function withCurrentSubtree(exitUri: string, currentHref: string): string {
+    const subtree = new URL(currentHref).searchParams.get(SUBTREE_ARGUMENT);
+    const exit = new URL(exitUri, currentHref);
+    if (subtree) exit.searchParams.set(SUBTREE_ARGUMENT, subtree);
+    else exit.searchParams.delete(SUBTREE_ARGUMENT);
+    return exitUri.startsWith('/') ? exit.pathname + exit.search + exit.hash : exit.toString();
 }
 
 /**
