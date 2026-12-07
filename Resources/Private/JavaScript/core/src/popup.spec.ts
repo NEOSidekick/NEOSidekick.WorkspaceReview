@@ -1,7 +1,7 @@
 import { deepStrictEqual, strictEqual } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { POPUP_RESULT_MESSAGE_TYPE, buildPopupResultMessages, parsePopupResults, shouldClosePopup } from './popup';
+import { POPUP_RESULT_MESSAGE_TYPE, buildPopupResultMessages, parsePopupResults, shouldClosePopup, withCurrentSubtree } from './popup';
 import type { PopupResult } from './popup';
 
 const result: PopupResult = {
@@ -39,5 +39,22 @@ describe('shouldClosePopup', () => {
         strictEqual(shouldClosePopup([result], 0), true);
         strictEqual(shouldClosePopup([result], 1), false);
         strictEqual(shouldClosePopup([], 0), false);
+    });
+});
+
+describe('exit URI', () => {
+    const exit = '/neos/management/workspace-review?moduleArguments%5Bworkspace%5D=user-a&moduleArguments%5Bsubtree%5D=%2Fsites%2Fa';
+
+    it('takes the subtree the review shows now', () => {
+        const current = 'https://example.test/neos/management/workspace-review?moduleArguments%5Bsubtree%5D=%2Fsites%2Fb';
+        const result = new URL(withCurrentSubtree(exit, current), 'https://example.test');
+        strictEqual(result.searchParams.get('moduleArguments[subtree]'), '/sites/b');
+        strictEqual(result.searchParams.get('moduleArguments[workspace]'), 'user-a');
+        strictEqual(withCurrentSubtree(exit, current).startsWith('/neos/'), true);
+    });
+
+    it('drops the subtree once the review shows all changes', () => {
+        const result = new URL(withCurrentSubtree(exit, 'https://example.test/neos/x'), 'https://example.test');
+        strictEqual(result.searchParams.has('moduleArguments[subtree]'), false);
     });
 });
