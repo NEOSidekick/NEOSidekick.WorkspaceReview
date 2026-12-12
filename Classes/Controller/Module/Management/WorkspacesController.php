@@ -19,6 +19,8 @@ use Neos\Flow\Security\Exception\AccessDeniedException;
 use Neos\FluidAdaptor\View\AbstractTemplateView;
 use Neos\Neos\Controller\Module\Management\WorkspacesController as NeosWorkspacesController;
 use NEOSidekick\WorkspaceReview\Domain\Service\PopupResultStore;
+use NEOSidekick\WorkspaceReview\Domain\Service\PublishingDependencyService;
+use NEOSidekick\WorkspaceReview\Domain\Service\PublishingErrorStore;
 use NEOSidekick\WorkspaceReview\Domain\Service\SiteDomainService;
 
 /**
@@ -71,6 +73,18 @@ class WorkspacesController extends NeosWorkspacesController
      * @var SiteDomainService
      */
     protected $siteDomainService;
+
+    /**
+     * @Flow\Inject
+     * @var PublishingDependencyService
+     */
+    protected $publishingDependencyService;
+
+    /**
+     * @Flow\Inject
+     * @var PublishingErrorStore
+     */
+    protected $publishingErrorStore;
 
     /**
      * Set by the publishing actions: the review their redirect returns to.
@@ -306,6 +320,7 @@ class WorkspacesController extends NeosWorkspacesController
             'reviewArguments' => $reviewArguments,
             'presentation' => $isPopup ? self::PRESENTATION_POPUP : '',
             'popupResults' => json_encode($isPopup ? $this->popupResultStore->takeAll() : [], JSON_THROW_ON_ERROR),
+            'publishingError' => json_encode($this->publishingErrorStore->take(), JSON_THROW_ON_ERROR),
         ]);
     }
 
@@ -313,6 +328,12 @@ class WorkspacesController extends NeosWorkspacesController
      * Publishes or discards the given nodes, as the core action does, and
      * returns to the review they were selected in: its document filter and its
      * presentation are kept. In popup mode it also records what was done.
+     *
+     * The core publishes and discards node by node and checks no dependency,
+     * so a new page published without its new parent page, or a new parent
+     * page discarded without its new subpages, is left an orphan. A selection
+     * that lacks such a page is refused as a whole: nothing is published or
+     * discarded, and the review names the pages to select as well.
      *
      * @param array $nodes <\Neos\ContentRepository\Domain\Model\NodeInterface> $nodes
      * @param string $action
@@ -336,6 +357,9 @@ class WorkspacesController extends NeosWorkspacesController
             } else {
                 $this->requireReviewAccess($selectedWorkspace);
             }
+        }
+        $this->refuseMissingDependencies($convertedNodes, (string)$action, $selectedWorkspace);
+        if ($selectedWorkspace !== null) {
             $this->prepareReviewRedirect($selectedWorkspace);
             if ($this->reviewRedirect['popup'] && in_array($action, ['publish', 'discard'], true)) {
                 $this->pendingPopupResult = $this->describePopupResult(
@@ -346,6 +370,38 @@ class WorkspacesController extends NeosWorkspacesController
             }
         }
         parent::publishOrDiscardNodesAction($nodes, $action, $selectedWorkspace);
+    }
+
+    /**
+     * Ends the request with a redirect to the review when the selection lacks
+     * pages it can only be published or discarded with, see
+     * PublishingDependencies. The review shows the refused selection and the
+     * missing pages.
+     *
+     * @param NodeInterface[] $nodes
+     */
+    protected function refuseMissingDependencies(array $nodes, string $action, ?Workspace $selectedWorkspace): void
+    {
+        $workspace = $selectedWorkspace ?? ($nodes === [] ? null : $nodes[0]->getWorkspace());
+        if ($workspace === null || !in_array($action, ['publish', 'discard'], true)) {
+            return;
+        }
+        $contextPaths = array_map(static fn (NodeInterface $node): string => (string)$node->getContextPath(), $nodes);
+        $dependencies = $this->publishingDependencyService->forWorkspace($workspace);
+        $missing = $action === 'publish'
+            ? $dependencies->missingForPublish($contextPaths)
+            : $dependencies->missingForDiscard($contextPaths);
+        if ($missing === []) {
+            return;
+        }
+        $this->publishingErrorStore->set([
+            'kind' => 'missingDependencies',
+            'action' => $action,
+            'pages' => array_map(static fn (array $page): array => ['id' => $page['id'], 'label' => $page['label']], $missing),
+            'selection' => $contextPaths,
+        ]);
+        $this->prepareReviewRedirect($workspace);
+        $this->redirect('show', null, null, ['workspace' => $workspace]);
     }
 
     /**

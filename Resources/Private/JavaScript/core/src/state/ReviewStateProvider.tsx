@@ -63,7 +63,7 @@ export interface ReviewActions {
     /** Shows the card of a change, switching only its page back to the change list. */
     showChangeInList(pageId: string, changeId: string): void;
     clearHighlight(): void;
-    runSingleAction(contextPath: string, action: PublishingAction): void;
+    runSingleAction(contextPaths: string[], action: PublishingAction): void;
     clearSingleAction(): void;
 }
 
@@ -161,8 +161,8 @@ export function ReviewStateProvider({
             clearHighlight() {
                 dispatch({ type: 'clearHighlight' });
             },
-            runSingleAction(contextPath, action) {
-                dispatch({ type: 'setSingleAction', singleAction: { contextPath, action } satisfies SingleAction });
+            runSingleAction(contextPaths, action) {
+                dispatch({ type: 'setSingleAction', singleAction: { contextPaths, action } satisfies SingleAction });
             },
             clearSingleAction() {
                 dispatch({ type: 'setSingleAction', singleAction: null });

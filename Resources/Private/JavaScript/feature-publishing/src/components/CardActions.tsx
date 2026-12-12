@@ -4,8 +4,9 @@ import { Button, Icon } from '@neos-project/react-ui-components';
 import { Dialog, useIntl, useReviewActions, useReviewData, useReviewState } from '@neosidekick/workspace-review-core';
 import type { NodeChange } from '@neosidekick/workspace-review-core';
 
-import { nestedChangesOf } from '../selection';
+import { nestedChangesOf, pagesAddedTo, withDiscardDependents } from '../selection';
 
+import { DependentPages } from './DependentPages';
 import styles from './CardActions.module.css';
 
 /**
@@ -18,7 +19,8 @@ import styles from './CardActions.module.css';
  * the batch actions of the footer.
  *
  * Neos acts on the node together with its nested content, so the hover texts
- * name those nested changes, and discarding them asks first.
+ * name those nested changes, and discarding them asks first. Discarding a new
+ * or moved page also takes the pages that need it, which the question names.
  */
 export function CardActions({ change }: { change: NodeChange }) {
     const translate = useIntl();
@@ -34,8 +36,14 @@ export function CardActions({ change }: { change: NodeChange }) {
     );
     const nestedCount = useMemo(() => nestedChangesOf(page, change), [page, change]);
     const isPage = page?.nodePath === change.nodePath;
+    const discardScope = useMemo(() => withDiscardDependents(allPages, [change.contextPath]), [allPages, change]);
+    const dependentPages = useMemo(
+        () => pagesAddedTo(allPages, [change.contextPath], discardScope),
+        [allPages, change, discardScope],
+    );
+    const needsConfirmation = nestedCount > 0 || dependentPages.length > 0;
 
-    const discard = () => actions.runSingleAction(change.contextPath, 'discard');
+    const discard = () => actions.runSingleAction([...discardScope], 'discard');
 
     return (
         <div className={styles.actions}>
@@ -52,7 +60,7 @@ export function CardActions({ change }: { change: NodeChange }) {
                                 nestedCount,
                             ])
                 }
-                onClick={() => (nestedCount === 0 ? discard() : setIsConfirming(true))}
+                onClick={() => (needsConfirmation ? setIsConfirming(true) : discard())}
             >
                 <Icon icon="trash-alt" />
                 {translate('actions.discard', 'Discard')}
@@ -65,8 +73,8 @@ export function CardActions({ change }: { change: NodeChange }) {
                     title={
                         !change.publishable
                             ? translate(
-                                  'actions.cantPublishInNewPage',
-                                  'A single element of a new page cannot be published on its own.',
+                                  'actions.cantPublishAlone',
+                                  'This change needs its new or moved page. Check the page to publish them together.',
                               )
                             : nestedCount === 0
                               ? translate('actions.publishChange', 'Publish this change')
@@ -78,7 +86,7 @@ export function CardActions({ change }: { change: NodeChange }) {
                                       [nestedCount],
                                   )
                     }
-                    onClick={() => actions.runSingleAction(change.contextPath, 'publish')}
+                    onClick={() => actions.runSingleAction([change.contextPath], 'publish')}
                 >
                     <Icon icon="check" />
                     {translate('actions.publish', 'Publish')}
@@ -109,24 +117,29 @@ export function CardActions({ change }: { change: NodeChange }) {
                     </Button>,
                 ]}
             >
-                {isPage
-                    ? nestedCount === 1
-                        ? translate('actions.confirmDiscardPageNestedOne', 'Discard this page and its nested change?')
-                        : translate(
-                              'actions.confirmDiscardPageNested',
-                              'Discard this page and its {0} nested changes?',
-                              [nestedCount],
+                {nestedCount === 0
+                    ? isPage
+                        ? translate('actions.confirmDiscardPage', 'Discard this page?')
+                        : translate('actions.confirmDiscardElement', 'Discard this content element?')
+                    : isPage
+                      ? nestedCount === 1
+                          ? translate('actions.confirmDiscardPageNestedOne', 'Discard this page and its nested change?')
+                          : translate(
+                                'actions.confirmDiscardPageNested',
+                                'Discard this page and its {0} nested changes?',
+                                [nestedCount],
+                            )
+                      : nestedCount === 1
+                        ? translate(
+                              'actions.confirmDiscardElementNestedOne',
+                              'Discard this content element and its nested change?',
                           )
-                    : nestedCount === 1
-                      ? translate(
-                            'actions.confirmDiscardElementNestedOne',
-                            'Discard this content element and its nested change?',
-                        )
-                      : translate(
-                            'actions.confirmDiscardElementNested',
-                            'Discard this content element and its {0} nested changes?',
-                            [nestedCount],
-                        )}
+                        : translate(
+                              'actions.confirmDiscardElementNested',
+                              'Discard this content element and its {0} nested changes?',
+                              [nestedCount],
+                          )}
+                {dependentPages.length > 0 && <DependentPages pages={dependentPages} />}
             </Dialog>
         </div>
     );

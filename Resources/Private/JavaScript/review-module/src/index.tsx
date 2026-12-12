@@ -9,6 +9,7 @@ import {
     parseDocumentFilters,
     parseFeatureFlags,
     parsePopupResults,
+    parsePublishingError,
     reportPopupResults,
     shouldClosePopup,
 } from '@neosidekick/workspace-review-core';
@@ -71,6 +72,7 @@ function bootstrap(): void {
                 uris={uris}
                 isPopup={root.dataset.presentation === POPUP_PRESENTATION}
                 popupResults={parsePopupResults(root.dataset.popupResults)}
+                publishingError={parsePublishingError(root.dataset.publishingError)}
                 notify={notify}
             />
         </ReviewApplicationWrapper>,

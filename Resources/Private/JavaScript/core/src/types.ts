@@ -61,6 +61,8 @@ export interface NodeChange {
     isRemoved: boolean;
     lastModified: number;
     publishable: boolean;
+    /** Ids of the new or moved pages (ChangedPage.id) the change can only be published with. */
+    requires: string[];
     properties: PropertyChange[];
     /** The content between the page and the element, top-down; empty for a top-level element. */
     ancestors: NodeAncestor[];
