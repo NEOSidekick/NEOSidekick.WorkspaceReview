@@ -234,10 +234,6 @@
                 <source>Discard this change</source>
                 <target>Diese Änderung verwerfen</target>
             </trans-unit>
-            <trans-unit id="actions.cantPublishInNewPage" xml:space="preserve">
-                <source>A content element of a new page cannot be published on its own.</source>
-                <target>Ein Inhaltselement einer neuen Seite kann nicht für sich veröffentlicht werden.</target>
-            </trans-unit>
             <trans-unit id="actions.openPage" xml:space="preserve">
                 <source>Open the page in this workspace</source>
                 <target>Seite in diesem Arbeitsbereich öffnen</target>
@@ -555,8 +551,8 @@
                 <target>Neos veröffentlicht oder verwirft jede ausgewählte Seite und jedes ausgewählte Inhaltselement als Ganzes, in jeder geänderten Sprachvariante, aber ohne seine verschachtelten Inhalte und ohne seine Unterseiten. Wird das Löschen einer Seite oder eines Inhaltselements veröffentlicht, werden auch seine verschachtelten Inhalte und Unterseiten gelöscht. Beim Verwerfen werden neu erstellte Seiten und Inhaltselemente entfernt.</target>
             </trans-unit>
             <trans-unit id="actions.scopeSelection" xml:space="preserve">
-                <source>To act on a whole page, select the page instead of single changes. Publishing also adds new or moved parent pages to the selection; discarding does not.</source>
-                <target>Um eine ganze Seite zu übernehmen, wählen Sie die Seite statt einzelner Änderungen aus. Beim Veröffentlichen werden neue oder verschobene übergeordnete Seiten zur Auswahl hinzugefügt, beim Verwerfen nicht.</target>
+                <source>To act on a whole page, select the page instead of single changes. Publishing also adds new or moved parent pages to the selection. Discarding a new or moved page also discards its new or moved subpages.</source>
+                <target>Um eine ganze Seite zu übernehmen, wählen Sie die Seite statt einzelner Änderungen aus. Beim Veröffentlichen werden neue oder verschobene übergeordnete Seiten zur Auswahl hinzugefügt. Beim Verwerfen einer neuen oder verschobenen Seite werden ihre neuen oder verschobenen Unterseiten mit verworfen.</target>
             </trans-unit>
             <trans-unit id="review.headingOnSite" xml:space="preserve">
                 <source>Review changes on Neos site {0}</source>
@@ -613,6 +609,66 @@
             <trans-unit id="unavailable.notReviewable" xml:space="preserve">
                 <source>The workspace in this link does not exist, or you are not allowed to read it.</source>
                 <target>Der Workspace aus diesem Link existiert nicht, oder du darfst ihn nicht lesen.</target>
+            </trans-unit>
+            <trans-unit id="actions.cantPublishAlone" xml:space="preserve">
+                <source>This change needs its new or moved page. Check the page to publish them together.</source>
+                <target>Diese Änderung braucht ihre neue oder verschobene Seite. Wählen Sie die Seite aus, um beide zusammen zu veröffentlichen.</target>
+            </trans-unit>
+            <trans-unit id="actions.confirmDiscardPage" xml:space="preserve">
+                <source>Discard this page?</source>
+                <target>Diese Seite verwerfen?</target>
+            </trans-unit>
+            <trans-unit id="actions.discardDependentPagesOne" xml:space="preserve">
+                <source>This also discards a page that cannot exist without it:</source>
+                <target>Damit wird auch eine Seite verworfen, die ohne sie nicht bestehen kann:</target>
+            </trans-unit>
+            <trans-unit id="actions.discardDependentPages" xml:space="preserve">
+                <source>This also discards {0} pages that cannot exist without it:</source>
+                <target>Damit werden auch {0} Seiten verworfen, die ohne sie nicht bestehen können:</target>
+            </trans-unit>
+            <trans-unit id="error.nothingPublished" xml:space="preserve">
+                <source>Nothing was published.</source>
+                <target>Es wurde nichts veröffentlicht.</target>
+            </trans-unit>
+            <trans-unit id="error.nothingDiscarded" xml:space="preserve">
+                <source>Nothing was discarded.</source>
+                <target>Es wurde nichts verworfen.</target>
+            </trans-unit>
+            <trans-unit id="error.missingForPublish" xml:space="preserve">
+                <source>The selection contains new or moved pages whose new or moved parent page was not selected. Select these pages as well:</source>
+                <target>Die Auswahl enthält Änderungen, deren neue oder verschobene übergeordnete Seite nicht ausgewählt war. Wählen Sie diese Seiten mit aus:</target>
+            </trans-unit>
+            <trans-unit id="error.missingForDiscard" xml:space="preserve">
+                <source>The selection discards a new or moved page whose subpages would be left without it. Select these pages as well:</source>
+                <target>Die Auswahl verwirft eine neue oder verschobene Seite, deren Unterseiten ohne sie zurückblieben. Wählen Sie diese Seiten mit aus:</target>
+            </trans-unit>
+            <trans-unit id="error.selectMissingPages" xml:space="preserve">
+                <source>Select these pages too</source>
+                <target>Diese Seiten mit auswählen</target>
+            </trans-unit>
+            <trans-unit id="error.close" xml:space="preserve">
+                <source>Close</source>
+                <target>Schließen</target>
+            </trans-unit>
+            <trans-unit id="error.rebaseFailed" xml:space="preserve">
+                <source>Your workspace is outdated: changes published in the meantime conflict with these of your changes:</source>
+                <target>Ihr Arbeitsbereich ist veraltet: Inzwischen veröffentlichte Änderungen stehen im Konflikt mit diesen Ihrer Änderungen:</target>
+            </trans-unit>
+            <trans-unit id="error.unknownConflict" xml:space="preserve">
+                <source>A change Neos cannot name anymore</source>
+                <target>Eine Änderung, die Neos nicht mehr benennen kann</target>
+            </trans-unit>
+            <trans-unit id="error.rebaseInMainWindow" xml:space="preserve">
+                <source>Update your workspace in the Neos main window first, then open this review again.</source>
+                <target>Aktualisieren Sie zuerst Ihren Arbeitsbereich im Neos-Hauptfenster und öffnen Sie diese Prüfung danach erneut.</target>
+            </trans-unit>
+            <trans-unit id="error.rebaseInContentModule" xml:space="preserve">
+                <source>Update your workspace in the content module, then try again.</source>
+                <target>Aktualisieren Sie Ihren Arbeitsbereich im Inhaltsmodul und versuchen Sie es danach erneut.</target>
+            </trans-unit>
+            <trans-unit id="error.openContentModule" xml:space="preserve">
+                <source>Open the content module</source>
+                <target>Inhaltsmodul öffnen</target>
             </trans-unit>
         </body>
     </file>

@@ -9,6 +9,8 @@ require_once __DIR__ . '/../../../CreatesNodes.php';
 use GuzzleHttp\Psr7\ServerRequest;
 use Neos\ContentRepository\Core\ContentRepository;
 use Neos\ContentRepository\Core\Feature\Security\AuthProviderInterface;
+use Neos\ContentRepository\Core\Feature\WorkspaceRebase\ConflictingEvents;
+use Neos\ContentRepository\Core\Feature\WorkspaceRebase\Exception\PartialWorkspaceRebaseFailed;
 use Neos\ContentRepository\Core\Projection\ContentGraph\ContentGraphReadModelInterface;
 use Neos\ContentRepository\Core\Projection\ContentGraph\Node;
 use Neos\ContentRepository\Core\SharedModel\ContentRepository\ContentRepositoryId;
@@ -30,7 +32,10 @@ use Neos\Neos\Domain\Service\WorkspaceService;
 use Neos\Neos\FrontendRouting\SiteDetection\SiteDetectionResult;
 use NEOSidekick\WorkspaceReview\Controller\Module\Management\WorkspaceReviewController;
 use NEOSidekick\WorkspaceReview\Domain\Service\NodeAccessService;
+use NEOSidekick\WorkspaceReview\Domain\Publishing\PublishingDependencies;
 use NEOSidekick\WorkspaceReview\Domain\Service\PopupResultStore;
+use NEOSidekick\WorkspaceReview\Domain\Service\PublishingDependencyService;
+use NEOSidekick\WorkspaceReview\Domain\Service\PublishingErrorStore;
 use NEOSidekick\WorkspaceReview\Domain\Service\WorkspaceAccessService;
 use NEOSidekick\WorkspaceReview\Tests\Unit\CreatesNodes;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -254,6 +259,71 @@ class WorkspaceReviewControllerTest extends UnitTestCase
 
         $this->expectException(AccessDeniedException::class);
         $controller->publishOrDiscardNodesAction([$foreignNode], $action, 'review');
+    }
+
+    /**
+     * A new subpage published without its new parent page would be left
+     * without a parent in the base workspace; the review gets the pages to
+     * select as well, and nothing is published.
+     */
+    #[Test]
+    public function anIncompleteSelectionIsRefusedBeforeAnythingIsPublished(): void
+    {
+        $dependencies = new PublishingDependencies([
+            ['id' => 'parent', 'label' => 'Parent', 'nodePath' => '/sites/site/parent', 'dimensions' => 'de', 'isNewOrMoved' => true, 'changes' => [
+                ['nodeAddress' => 'parent@de', 'aggregateId' => 'parent', 'nodePath' => '/sites/site/parent', 'isNewOrMoved' => true],
+            ]],
+            ['id' => 'child', 'label' => 'Child', 'nodePath' => '/sites/site/parent/child', 'dimensions' => 'de', 'isNewOrMoved' => true, 'changes' => [
+                ['nodeAddress' => 'child@de', 'aggregateId' => 'child', 'nodePath' => '/sites/site/parent/child', 'isNewOrMoved' => true],
+            ]],
+        ]);
+        $dependencyService = $this->createMock(PublishingDependencyService::class);
+        $dependencyService->method('forWorkspace')->willReturn($dependencies);
+        $errorStore = new PublishingErrorStore();
+        $uriBuilder = $this->createMock(UriBuilder::class);
+        $uriBuilder->method('uriFor')->willReturn('/review');
+        $controller = $this->createController();
+        $this->inject($controller, 'publishingDependencyService', $dependencyService);
+        $this->inject($controller, 'publishingErrorStore', $errorStore);
+        $this->inject($controller, 'uriBuilder', $uriBuilder);
+        $review = ['documents' => [], 'subtree' => null, 'popup' => true];
+
+        $location = $this->redirectLocation(fn() => $controller->refuseMissingDependenciesForTest(self::createTestContentRepository(), $this->createWorkspace('review'), $review, 'publish', ['child@de'], ['child']));
+
+        self::assertSame('/review', $location);
+        self::assertSame([
+            'kind' => 'missingDependencies',
+            'action' => 'publish',
+            'pages' => [['id' => 'parent', 'label' => 'Parent']],
+            'selection' => ['child@de'],
+        ], $errorStore->take());
+    }
+
+    /**
+     * An outdated workspace makes Neos refuse a publish or discard; the
+     * editor gets the review with what to do instead of the Flow error page.
+     */
+    #[Test]
+    public function aRebaseFailureReturnsToTheReviewWithTheError(): void
+    {
+        $errorStore = new PublishingErrorStore();
+        $uriBuilder = $this->createMock(UriBuilder::class);
+        $uriBuilder->method('uriFor')->willReturn('/review');
+        $controller = $this->createController();
+        $this->inject($controller, 'publishingErrorStore', $errorStore);
+        $this->inject($controller, 'uriBuilder', $uriBuilder);
+        $review = ['documents' => [], 'subtree' => null, 'popup' => false];
+
+        $location = $this->redirectLocation(fn() => $controller->refuseOnRebaseFailureForTest(
+            self::createTestContentRepository(),
+            $this->createWorkspace('review'),
+            $review,
+            'discard',
+            static fn() => throw PartialWorkspaceRebaseFailed::duringPartialDiscard(new ConflictingEvents())
+        ));
+
+        self::assertSame('/review', $location);
+        self::assertSame(['kind' => 'rebaseFailed', 'action' => 'discard', 'conflicts' => [], 'updateUri' => '/neos/content'], $errorStore->take());
     }
 
     public static function nodeActions(): array
@@ -501,6 +571,21 @@ class WorkspaceReviewControllerTest extends UnitTestCase
             public function redirectToReviewForTest(Workspace $workspace, array $review, ?array $popupResult): never
             {
                 $this->redirectToReview($workspace, $review, $popupResult);
+            }
+
+            public function refuseMissingDependenciesForTest(ContentRepository $contentRepository, Workspace $workspace, array $review, string $action, array $nodeAddresses, array $aggregateIds): void
+            {
+                $this->refuseMissingDependencies($contentRepository, $workspace, $review, $action, $nodeAddresses, $aggregateIds);
+            }
+
+            public function refuseOnRebaseFailureForTest(ContentRepository $contentRepository, Workspace $workspace, array $review, string $action, \Closure $operation): mixed
+            {
+                return $this->refuseOnRebaseFailure($contentRepository, $workspace, $review, $action, $operation);
+            }
+
+            protected function buildContentModuleUri(): string
+            {
+                return '/neos/content';
             }
         };
         $this->inject($controller, 'response', new ActionResponse());

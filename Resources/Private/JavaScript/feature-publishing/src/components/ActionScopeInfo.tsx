@@ -35,7 +35,7 @@ export function ActionScopeInfo() {
                 <p>
                     {translate(
                         'actions.scopeSelection',
-                        'To act on a whole page, select the page instead of single changes. Publishing also adds new or moved parent pages to the selection; discarding does not.',
+                        'To act on a whole page, select the page instead of single changes. Publishing also adds new or moved parent pages to the selection. Discarding a new or moved page also discards its new or moved subpages.',
                     )}
                 </p>
             </Dialog>
