@@ -63,7 +63,8 @@ final class PublishingDependencies
                 $requires = [];
                 if ($change['isNewOrMoved']) {
                     foreach ($pages as $candidate) {
-                        if ($candidate['isNewOrMoved']
+                        if (
+                            $candidate['isNewOrMoved']
                             && $candidate['dimensions'] === $page['dimensions']
                             && self::isSelfOrBelow($change['nodePath'], $candidate['nodePath'])
                         ) {
