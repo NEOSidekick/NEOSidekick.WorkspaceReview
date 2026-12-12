@@ -39,7 +39,7 @@ type ChangedPage {
   # "<identifier>-<dimensionHash>"
   id: ID!
   node: NodeRef!
-  # absolute node path; the selection propagation prefix-matches it
+  # absolute node path
   nodePath: String!
   breadcrumb: [NodeRef!]!
   # not known to the base workspace in the node's dimensions; moved = known there under another path
@@ -73,8 +73,12 @@ type NodeChange {
   isRemoved: Boolean!
   # Unix timestamp; part of the reviewed signature
   lastModified: Int!
-  # false inside a new page (core: cantPublishSingleNodeInNewPage)
+  # false while the change requires a page (see requires): it cannot be published alone
   publishable: Boolean!
+  # ids (ChangedPage.id) of the new or moved pages of the same dimensions, its own
+  # page included, that a new or moved change can only be published with; the
+  # server rejects a publish or discard that breaks this
+  requires: [ID!]!
   properties: [PropertyChange!]!
   # the content between the page and the node, top-down; empty for a top-level element
   ancestors: [NodeAncestor!]!

@@ -170,9 +170,6 @@
             <trans-unit id="actions.discardChange" xml:space="preserve">
                 <source>Discard this change</source>
             </trans-unit>
-            <trans-unit id="actions.cantPublishInNewPage" xml:space="preserve">
-                <source>A content element of a new page cannot be published on its own.</source>
-            </trans-unit>
             <trans-unit id="actions.openPage" xml:space="preserve">
                 <source>Open the page in this workspace</source>
             </trans-unit>
@@ -409,7 +406,7 @@
                 <source>Neos publishes or discards a page or content element together with its nested content, even nested changes that are not selected. Child pages are not included. Discarding removes newly created pages and content elements.</source>
             </trans-unit>
             <trans-unit id="actions.scopeSelection" xml:space="preserve">
-                <source>To act on individual changes, select the content changes instead of their page. Publishing also adds new or moved parent pages to the selection; discarding does not.</source>
+                <source>To act on individual changes, select the content changes instead of their page. Publishing also adds new or moved parent pages to the selection. Discarding a new or moved page also discards its new or moved subpages.</source>
             </trans-unit>
             <trans-unit id="actions.publishChangeNestedOne" xml:space="preserve">
                 <source>Publish this change and 1 nested change</source>
@@ -476,6 +473,39 @@
             </trans-unit>
             <trans-unit id="unavailable.notReviewable" xml:space="preserve">
                 <source>The workspace in this link does not exist, or you are not allowed to read it.</source>
+            </trans-unit>
+            <trans-unit id="actions.cantPublishAlone" xml:space="preserve">
+                <source>This change needs its new or moved page. Check the page to publish them together.</source>
+            </trans-unit>
+            <trans-unit id="actions.confirmDiscardPage" xml:space="preserve">
+                <source>Discard this page?</source>
+            </trans-unit>
+            <trans-unit id="actions.confirmDiscardElement" xml:space="preserve">
+                <source>Discard this content element?</source>
+            </trans-unit>
+            <trans-unit id="actions.discardDependentPagesOne" xml:space="preserve">
+                <source>This also discards a page that cannot exist without it:</source>
+            </trans-unit>
+            <trans-unit id="actions.discardDependentPages" xml:space="preserve">
+                <source>This also discards {0} pages that cannot exist without it:</source>
+            </trans-unit>
+            <trans-unit id="error.nothingPublished" xml:space="preserve">
+                <source>Nothing was published.</source>
+            </trans-unit>
+            <trans-unit id="error.nothingDiscarded" xml:space="preserve">
+                <source>Nothing was discarded.</source>
+            </trans-unit>
+            <trans-unit id="error.missingForPublish" xml:space="preserve">
+                <source>The selection contains changes whose new or moved parent page was not selected. Select these pages as well:</source>
+            </trans-unit>
+            <trans-unit id="error.missingForDiscard" xml:space="preserve">
+                <source>The selection discards a new or moved page whose subpages would be left without it. Select these pages as well:</source>
+            </trans-unit>
+            <trans-unit id="error.selectMissingPages" xml:space="preserve">
+                <source>Select these pages too</source>
+            </trans-unit>
+            <trans-unit id="error.close" xml:space="preserve">
+                <source>Close</source>
             </trans-unit>
         </body>
     </file>

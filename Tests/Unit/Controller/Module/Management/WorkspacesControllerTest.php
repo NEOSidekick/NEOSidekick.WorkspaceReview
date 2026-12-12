@@ -9,6 +9,7 @@ use Neos\ContentRepository\Domain\Model\Workspace;
 use Neos\ContentRepository\Domain\Repository\WorkspaceRepository;
 use Neos\Flow\Mvc\ActionRequest;
 use Neos\Flow\Mvc\ActionResponse;
+use Neos\Flow\Mvc\Exception\StopActionException;
 use Neos\Flow\Mvc\View\ViewInterface;
 use Neos\Flow\Property\PropertyMapper;
 use Neos\Flow\Property\PropertyMappingConfiguration;
@@ -22,7 +23,10 @@ use Neos\FluidAdaptor\View\TemplateView;
 use Neos\Neos\Domain\Service\UserService;
 use Neos\Neos\Service\PublishingService;
 use NEOSidekick\WorkspaceReview\Controller\Module\Management\WorkspacesController;
+use NEOSidekick\WorkspaceReview\Domain\Publishing\PublishingDependencies;
 use NEOSidekick\WorkspaceReview\Domain\Service\PopupResultStore;
+use NEOSidekick\WorkspaceReview\Domain\Service\PublishingDependencyService;
+use NEOSidekick\WorkspaceReview\Domain\Service\PublishingErrorStore;
 
 class WorkspacesControllerTest extends UnitTestCase
 {
@@ -367,6 +371,53 @@ class WorkspacesControllerTest extends UnitTestCase
     }
 
     /**
+     * A new subpage posted without its new parent page is refused as a whole:
+     * nothing is published, and the review learns which page is missing.
+     *
+     * @test
+     */
+    public function anIncompleteSelectionIsRefusedBeforeAnythingIsPublished(): void
+    {
+        $actionRan = new \LogicException('The action ran.');
+        $baseWorkspace = $this->createMock(Workspace::class);
+        $workspace = $this->createWorkspace($baseWorkspace, $actionRan);
+        $node = $this->createMock(NodeInterface::class);
+        $node->method('getWorkspace')->willReturn($workspace);
+        $node->method('getContextPath')->willReturn('child@review');
+        $controller = $this->createControllerWithRights($actionRan, $node, [
+            'read' => [$workspace],
+            'manage' => [],
+            'publish' => [$baseWorkspace],
+        ]);
+        $dependencyService = $this->createMock(PublishingDependencyService::class);
+        $dependencyService->method('forWorkspace')->willReturn(new PublishingDependencies([
+            ['id' => 'parent', 'label' => 'Parent', 'nodePath' => '/sites/site/parent', 'dimensions' => '', 'isNewOrMoved' => true, 'changes' => [
+                ['contextPath' => 'parent@review', 'nodePath' => '/sites/site/parent', 'isNewOrMoved' => true],
+            ]],
+            ['id' => 'child', 'label' => 'Child', 'nodePath' => '/sites/site/parent/child', 'dimensions' => '', 'isNewOrMoved' => true, 'changes' => [
+                ['contextPath' => 'child@review', 'nodePath' => '/sites/site/parent/child', 'isNewOrMoved' => true],
+            ]],
+        ]));
+        $this->inject($controller, 'publishingDependencyService', $dependencyService);
+        $errorStore = new PublishingErrorStore();
+        $this->inject($controller, 'publishingErrorStore', $errorStore);
+        $request = $this->createMock(ActionRequest::class);
+        $request->method('hasArgument')->willReturn(false);
+        $this->inject($controller, 'request', $request);
+
+        try {
+            $controller->publishOrDiscardNodesAction(['child@review'], 'publish', $workspace);
+            self::fail('The action did not stop.');
+        } catch (StopActionException $exception) {
+        }
+
+        self::assertSame(
+            ['kind' => 'missingDependencies', 'action' => 'publish', 'pages' => [['id' => 'parent', 'label' => 'Parent']], 'selection' => ['child@review']],
+            $errorStore->take()
+        );
+    }
+
+    /**
      * @return array<string, array{string}>
      */
     public static function nodeActions(): array
@@ -622,6 +673,9 @@ class WorkspacesControllerTest extends UnitTestCase
         $this->inject($controller, 'request', $request);
         $this->inject($controller, 'securityContext', $securityContext);
         $this->inject($controller, 'propertyMapper', $propertyMapper);
+        $dependencyService = $this->createMock(PublishingDependencyService::class);
+        $dependencyService->method('forWorkspace')->willReturn(new PublishingDependencies([]));
+        $this->inject($controller, 'publishingDependencyService', $dependencyService);
 
         return $controller;
     }
@@ -717,6 +771,11 @@ class WorkspacesControllerTest extends UnitTestCase
             public function initializeViewForTest(ViewInterface $view): void
             {
                 $this->initializeView($view);
+            }
+
+            protected function redirect($actionName, $controllerName = null, $packageKey = null, array $arguments = [], $delay = 0, $statusCode = 303, $format = null)
+            {
+                throw new StopActionException();
             }
 
             public function prepareForTest(Workspace $workspace, array $documents, bool $popup, ?array $result, ?string $subtree = null): void

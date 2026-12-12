@@ -54,6 +54,18 @@ The backend session belongs to one domain. Without a session on the other domain
 
 Shortcuts stay off inside form controls, and combinations with Ctrl, Alt or Cmd are left to the browser.
 
+### Pages that belong together
+
+A new or moved node exists in the base workspace only together with the new or moved pages it lives in. The core module publishes and discards node by node and checks none of this, so a new subpage published without its new parent page, or a new parent page discarded without its new subpages, is left without a parent.
+
+- **Checking takes the pages along.** Checking a new or moved change also checks every new or moved page of the same dimensions it lives in.
+- **Unchecking takes the subpages along.** Unchecking such a page unchecks every new or moved change below it. Plain edits stay checked.
+- **Discarding takes the subpages along.** Discarding a new or moved page, from the footer or from its card, also discards its new or moved subpages, also those a page filter hides. The confirmation names them.
+- **The server checks every selection.** A publish or discard that lacks such a page is refused as a whole: nothing is published or discarded. A box above the review names the pages to select as well, and its button restores the refused selection with those pages checked. The box stays until it is closed, in the module and in the popup.
+- **A single element needs its page.** The publish button of a card is disabled while the change needs a new or moved page; its page checkbox publishes both.
+
+The GraphQL field `NodeChange.requires` lists those pages for every change. `PublishingDependencyService::forWorkspace()` gives the same rule to PHP code, such as the NEOSidekick plugin, before it publishes or discards a selection.
+
 ### Review selected pages
 
 The review accepts the optional module arguments `document`, with the context path of one document node, and `documents`, with a list of them. Another package, a bookmark or a message to a reviewer can link straight to the changes of one page or of several pages that belong together:
@@ -72,7 +84,7 @@ What the arguments change:
 - **Other changes stay reachable.** If other pages have changes too, the footer says "There are more changes on other pages, show all" and links to the review without the arguments.
 - **Pages without changes are left out.** A requested page without unpublished changes is not listed. If none of them has changes, a notice says so instead of an empty list and links to the whole workspace.
 - **New pages are published with what they need.** A new page is published together with the new or moved pages it lives in, as in the full review, even though the filter hides them.
-- **Discard stays within the shown pages.** Hidden ancestors needed for publishing are excluded from both "Discard all" and "Discard selected". The discard count reflects that narrower scope.
+- **Discard stays within the shown pages.** Hidden ancestors needed for publishing are excluded from both "Discard all" and "Discard selected". Only hidden subpages that would lose their parent page are discarded too, see [Pages that belong together](#pages-that-belong-together). The discard count reflects that scope.
 
 The value of each entry:
 
@@ -127,6 +139,7 @@ The module argument `presentation=popup` shows the review in a popup window, for
 - **The editor opens behind the popup.** The edit button of a page opens the Neos editor in the window that opened the popup.
 - **Publishing returns to the popup.** Every action - also "Publish all" and "Discard all" without a page filter - redirects back to the popup review with its arguments.
 - **It closes once nothing is left.** When an action leaves no change on the reviewed pages, the popup closes. Opened without changes, it stays open.
+- **A refused action keeps it open.** When the server refuses a selection, the popup shows why and reports nothing to the window that opened it.
 - **It reports what was done.** The page after each action posts a message to `window.opener`, restricted to the page's own origin. The result is kept in the session for that one page view, so a reload or the back button sends nothing twice. Without an opener nothing is sent.
 
 ```js

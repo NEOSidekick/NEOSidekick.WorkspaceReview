@@ -23,6 +23,7 @@ use Neos\Neos\Domain\Service\SiteService;
 use Neos\Neos\Domain\Service\UserService;
 use Neos\Neos\Service\LinkingService;
 use Neos\Neos\Service\PublishingService;
+use NEOSidekick\WorkspaceReview\Domain\Publishing\PublishingDependencies;
 use NEOSidekick\WorkspaceReview\GraphQL\Context\ReviewContext;
 
 /**
@@ -139,8 +140,10 @@ class ReviewService
             : $workspace->getBaseWorkspace()->getName();
         $controllerContext = $context->getControllerContext();
 
+        $siteChanges = $this->computeSiteChanges($workspace);
+        $dependencies = PublishingDependencyService::fromSiteChanges($siteChanges);
         $sites = [];
-        foreach ($this->computeSiteChanges($workspace) as $siteNodeName => $site) {
+        foreach ($siteChanges as $siteNodeName => $site) {
             $dimensions = [];
             foreach ($site['documents'] as $dimensionHash => $documents) {
                 foreach ($documents as $documentPath => $document) {
@@ -161,7 +164,8 @@ class ReviewService
                         $this->pageTreeService->computePageTree($documents),
                         (string)$dimensionHash,
                         $baseWorkspaceName,
-                        $controllerContext
+                        $controllerContext,
+                        $dependencies
                     ),
                 ];
             }
@@ -191,7 +195,7 @@ class ReviewService
      * @param array<int, array<string, mixed>> $entries page tree entries
      * @return array<int, array<string, mixed>>
      */
-    protected function buildPages(array $entries, string $dimensionHash, string $baseWorkspaceName, ControllerContext $controllerContext): array
+    protected function buildPages(array $entries, string $dimensionHash, string $baseWorkspaceName, ControllerContext $controllerContext, PublishingDependencies $dependencies): array
     {
         $pages = [];
         foreach ($entries as $entry) {
@@ -201,7 +205,7 @@ class ReviewService
                 'hasChildren' => $entry['hasChildren'],
                 'page' => $entry['document'] === null
                     ? null
-                    : $this->buildChangedPage($entry['document'], $dimensionHash, $baseWorkspaceName, $controllerContext),
+                    : $this->buildChangedPage($entry['document'], $dimensionHash, $baseWorkspaceName, $controllerContext, $dependencies),
             ];
         }
         return $pages;
@@ -211,7 +215,7 @@ class ReviewService
      * @param array<string, mixed> $document
      * @return array<string, mixed> a ChangedPage as the SDL describes it
      */
-    protected function buildChangedPage(array $document, string $dimensionHash, string $baseWorkspaceName, ControllerContext $controllerContext): array
+    protected function buildChangedPage(array $document, string $dimensionHash, string $baseWorkspaceName, ControllerContext $controllerContext, PublishingDependencies $dependencies): array
     {
         /** @var NodeInterface $documentNode */
         $documentNode = $document['documentNode'];
@@ -220,19 +224,20 @@ class ReviewService
 
         $changes = [];
         foreach ($document['changes'] ?? [] as $change) {
+            $requires = $dependencies->requiredPageIds($change['node']->getContextPath());
             $changes[] = $this->nodeChangeService->buildChange(
                 $change['node'],
                 $dimensionHash,
                 (bool)($change['isNew'] ?? false),
                 (bool)($change['isMoved'] ?? false),
-                // The core disables the single-node publish button inside a new
-                // page, because publishing the element alone would orphan it.
-                !$isNew
-            ) + ['ancestors' => $this->buildAncestors($change['node'])];
+                // Publishing a single element alone would orphan it when it
+                // needs a new or moved page to be published with it.
+                $requires === []
+            ) + ['ancestors' => $this->buildAncestors($change['node']), 'requires' => $requires];
         }
 
         return [
-            'id' => $documentNode->getIdentifier() . '-' . $dimensionHash,
+            'id' => PublishingDependencyService::pageId($documentNode, $dimensionHash),
             'node' => $this->buildNodeRef($documentNode),
             'nodePath' => $documentNode->getPath(),
             'breadcrumb' => array_map([$this, 'buildNodeRef'], $this->collectBreadcrumb($documentNode)),
