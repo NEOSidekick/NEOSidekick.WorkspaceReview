@@ -11,9 +11,13 @@ namespace NEOSidekick\WorkspaceReview\Controller\Module\Management;
 use Neos\ContentRepository\Core\ContentRepository;
 use Neos\ContentRepository\Core\Feature\WorkspacePublication\Command\DiscardIndividualNodesFromWorkspace;
 use Neos\ContentRepository\Core\Feature\WorkspacePublication\Command\PublishIndividualNodesFromWorkspace;
+use Neos\ContentRepository\Core\Feature\WorkspaceRebase\ConflictingEvents;
+use Neos\ContentRepository\Core\Feature\WorkspaceRebase\Exception\PartialWorkspaceRebaseFailed;
+use Neos\ContentRepository\Core\Feature\WorkspaceRebase\Exception\WorkspaceRebaseFailed;
 use Neos\ContentRepository\Core\Projection\ContentGraph\Node;
 use Neos\ContentRepository\Core\Projection\ContentGraph\VisibilityConstraints;
 use Neos\ContentRepository\Core\SharedModel\Node\NodeAddress;
+use Neos\ContentRepository\Core\SharedModel\Node\NodeAggregateId;
 use Neos\ContentRepository\Core\SharedModel\Node\NodeAggregateIds;
 use Neos\ContentRepository\Core\SharedModel\Workspace\Workspace;
 use Neos\ContentRepository\Core\SharedModel\Workspace\WorkspaceName;
@@ -32,6 +36,8 @@ use Neos\Neos\Domain\SubtreeTagging\SoftRemoval\SoftRemovalGarbageCollector;
 use Neos\Neos\FrontendRouting\SiteDetection\SiteDetectionResult;
 use NEOSidekick\WorkspaceReview\Domain\Service\NodeAccessService;
 use NEOSidekick\WorkspaceReview\Domain\Service\PopupResultStore;
+use NEOSidekick\WorkspaceReview\Domain\Service\PublishingDependencyService;
+use NEOSidekick\WorkspaceReview\Domain\Service\PublishingErrorStore;
 use NEOSidekick\WorkspaceReview\Domain\Service\ReviewService;
 use NEOSidekick\WorkspaceReview\Domain\Service\WorkspaceAccessService;
 
@@ -117,6 +123,18 @@ class WorkspaceReviewController extends AbstractModuleController
      * @var PopupResultStore
      */
     protected $popupResultStore;
+
+    /**
+     * @Flow\Inject
+     * @var PublishingDependencyService
+     */
+    protected $publishingDependencyService;
+
+    /**
+     * @Flow\Inject
+     * @var PublishingErrorStore
+     */
+    protected $publishingErrorStore;
 
     /**
      * @Flow\Inject
@@ -306,6 +324,7 @@ class WorkspaceReviewController extends AbstractModuleController
             'reviewArguments' => $reviewArguments,
             'presentation' => $isPopup ? self::PRESENTATION_POPUP : '',
             'popupResults' => json_encode($isPopup ? $this->popupResultStore->takeAll() : [], JSON_THROW_ON_ERROR),
+            'publishingError' => json_encode($this->publishingErrorStore->take(), JSON_THROW_ON_ERROR),
         ]);
     }
 
@@ -317,6 +336,10 @@ class WorkspaceReviewController extends AbstractModuleController
      * The content repository publishes and discards node aggregates: a node
      * changed in several dimension space points is published or discarded in
      * all of them.
+     *
+     * The content repository does not check which pages a new or moved node
+     * needs, so a selection that lacks them is refused here as a whole, see
+     * PublishingDependencies.
      *
      * @param array $nodes serialized node addresses
      * @psalm-param list<string> $nodes
@@ -345,23 +368,23 @@ class WorkspaceReviewController extends AbstractModuleController
             }
         }
 
+        if ($action !== 'publish' && $action !== 'discard') {
+            throw new \RuntimeException('Invalid action "' . htmlspecialchars($action) . '" given.', 1765000005);
+        }
+
         $review = $this->readReviewArguments();
+        $this->refuseMissingDependencies($contentRepository, $workspace, $review, $action, array_map('strval', $nodes), array_keys($nodeAggregateIds));
         $popupResult = $review['popup'] ? $this->describePopupResult($action, $workspace, $changedNodes) : null;
         $nodeAggregateIds = NodeAggregateIds::fromArray(array_values($nodeAggregateIds));
-        switch ($action) {
-            case 'publish':
-                $contentRepository->handle(PublishIndividualNodesFromWorkspace::create($workspace->workspaceName, $nodeAggregateIds));
-                $this->softRemovalGarbageCollector->run($contentRepository->id);
-                $this->addFlashMessage($this->translateWorkspaceUi('workspaces.selectedChangesHaveBeenPublished'));
-                break;
-            case 'discard':
-                $contentRepository->handle(DiscardIndividualNodesFromWorkspace::create($workspace->workspaceName, $nodeAggregateIds));
-                $this->softRemovalGarbageCollector->run($contentRepository->id);
-                $this->addFlashMessage($this->translateWorkspaceUi('workspaces.selectedChangesHaveBeenDiscarded'));
-                break;
-            default:
-                throw new \RuntimeException('Invalid action "' . htmlspecialchars($action) . '" given.', 1765000005);
-        }
+        $this->refuseOnRebaseFailure($contentRepository, $workspace, $review, $action, function () use ($action, $contentRepository, $workspace, $nodeAggregateIds) {
+            $contentRepository->handle($action === 'publish'
+                ? PublishIndividualNodesFromWorkspace::create($workspace->workspaceName, $nodeAggregateIds)
+                : DiscardIndividualNodesFromWorkspace::create($workspace->workspaceName, $nodeAggregateIds));
+        });
+        $this->softRemovalGarbageCollector->run($contentRepository->id);
+        $this->addFlashMessage($this->translateWorkspaceUi($action === 'publish'
+            ? 'workspaces.selectedChangesHaveBeenPublished'
+            : 'workspaces.selectedChangesHaveBeenDiscarded'));
         $this->redirectToReview($workspace, $review, $popupResult);
     }
 
@@ -381,7 +404,13 @@ class WorkspaceReviewController extends AbstractModuleController
             ? $this->describePopupResult('publish', $selectedWorkspace, $this->reviewService->findChangedNodes($contentRepository, $selectedWorkspace))
             : null;
 
-        $publishingResult = $this->workspacePublishingService->publishWorkspace($contentRepository->id, $selectedWorkspace->workspaceName);
+        $publishingResult = $this->refuseOnRebaseFailure(
+            $contentRepository,
+            $selectedWorkspace,
+            $review,
+            'publish',
+            fn() => $this->workspacePublishingService->publishWorkspace($contentRepository->id, $selectedWorkspace->workspaceName)
+        );
         $this->addFlashMessage($this->translateWorkspaceUi('workspaces.allChangesInWorkspaceHaveBeenPublished', [
             htmlspecialchars($selectedWorkspace->workspaceName->value),
             htmlspecialchars($publishingResult->targetWorkspaceName->value),
@@ -408,11 +437,120 @@ class WorkspaceReviewController extends AbstractModuleController
             ? $this->describePopupResult('discard', $selectedWorkspace, $this->reviewService->findChangedNodes($contentRepository, $selectedWorkspace))
             : null;
 
-        $this->workspacePublishingService->discardAllWorkspaceChanges($contentRepository->id, $selectedWorkspace->workspaceName);
+        $this->refuseOnRebaseFailure(
+            $contentRepository,
+            $selectedWorkspace,
+            $review,
+            'discard',
+            fn() => $this->workspacePublishingService->discardAllWorkspaceChanges($contentRepository->id, $selectedWorkspace->workspaceName)
+        );
         $this->addFlashMessage($this->translateWorkspaceUi('workspaces.allChangesInWorkspaceHaveBeenDiscarded', [
             htmlspecialchars($selectedWorkspace->workspaceName->value),
         ]));
         $this->redirectToReview($selectedWorkspace, $review, $popupResult);
+    }
+
+    /**
+     * Returns to the review with the pages a publish or discard of the
+     * given changes lacks, before anything happened.
+     *
+     * @param array{documents: string[], subtree: string|null, popup: bool} $review
+     * @param string[] $nodeAddresses as the review posted them
+     * @param string[] $aggregateIds the node aggregates acted on
+     */
+    protected function refuseMissingDependencies(ContentRepository $contentRepository, Workspace $workspace, array $review, string $action, array $nodeAddresses, array $aggregateIds): void
+    {
+        $dependencies = $this->publishingDependencyService->forWorkspace($contentRepository, $workspace);
+        $actedOn = $dependencies->changesOfAggregates($aggregateIds);
+        $missingPages = $action === 'publish'
+            ? $dependencies->missingForPublish($actedOn)
+            : $dependencies->missingForDiscard($actedOn);
+        if ($missingPages === []) {
+            return;
+        }
+        $this->publishingErrorStore->set([
+            'kind' => 'missingDependencies',
+            'action' => $action,
+            'pages' => array_map(static fn(array $page): array => ['id' => $page['id'], 'label' => $page['label']], $missingPages),
+            'selection' => $nodeAddresses,
+        ]);
+        $this->redirectToReview($workspace, $review, null);
+    }
+
+    /**
+     * Runs a publish or discard, and returns to the review with the
+     * conflicting changes if the content repository refuses it because the
+     * workspace is outdated. Neos then changed nothing; the editor updates
+     * the workspace in the Neos UI and tries again.
+     *
+     * @template T
+     * @param array{documents: string[], subtree: string|null, popup: bool} $review
+     * @param \Closure(): T $operation
+     * @return T
+     */
+    protected function refuseOnRebaseFailure(ContentRepository $contentRepository, Workspace $workspace, array $review, string $action, \Closure $operation): mixed
+    {
+        try {
+            return $operation();
+        } catch (WorkspaceRebaseFailed | PartialWorkspaceRebaseFailed $exception) {
+            $this->publishingErrorStore->set([
+                'kind' => 'rebaseFailed',
+                'action' => $action,
+                'conflicts' => $this->describeConflicts($contentRepository, $workspace, $exception->conflictingEvents),
+                'updateUri' => $this->buildContentModuleUri(),
+            ]);
+            $this->redirectToReview($workspace, $review, null);
+        }
+    }
+
+    /**
+     * The page and element of every conflicting node, once per node, as far
+     * as the workspace still holds them.
+     *
+     * @return array<int, array{page: string|null, element: string|null}>
+     */
+    protected function describeConflicts(ContentRepository $contentRepository, Workspace $workspace, ConflictingEvents $conflictingEvents): array
+    {
+        $conflicts = [];
+        foreach ($conflictingEvents as $conflictingEvent) {
+            $aggregateId = $conflictingEvent->getAffectedNodeAggregateId();
+            $key = $aggregateId?->value ?? 'unknown-' . count($conflicts);
+            if (isset($conflicts[$key])) {
+                continue;
+            }
+            $node = $aggregateId === null ? null : $this->findAnyNode($contentRepository, $workspace, $aggregateId->value);
+            $document = $node === null ? null : $this->nodeAccessService->closestDocument($node);
+            $conflicts[$key] = [
+                'page' => $document === null ? null : $this->nodeAccessService->label($document),
+                'element' => $node === null ? null : $this->nodeAccessService->label($node),
+            ];
+        }
+        return array_values($conflicts);
+    }
+
+    protected function findAnyNode(ContentRepository $contentRepository, Workspace $workspace, string $aggregateId): ?Node
+    {
+        $contentGraph = $contentRepository->getContentGraph($workspace->workspaceName);
+        $nodeAggregate = $contentGraph->findNodeAggregateById(NodeAggregateId::fromString($aggregateId));
+        foreach ($nodeAggregate?->coveredDimensionSpacePoints ?? [] as $dimensionSpacePoint) {
+            return $contentGraph
+                ->getSubgraph($dimensionSpacePoint, VisibilityConstraints::createEmpty())
+                ->findNodeById($nodeAggregate->nodeAggregateId);
+        }
+        return null;
+    }
+
+    /**
+     * The Neos UI, where an outdated workspace is updated.
+     */
+    protected function buildContentModuleUri(): string
+    {
+        $uriBuilder = new UriBuilder();
+        $uriBuilder->setRequest($this->request->getMainRequest());
+        return $uriBuilder->reset()
+            ->setCreateAbsoluteUri(false)
+            ->setFormat('html')
+            ->uriFor('index', [], 'Backend', 'Neos.Neos.Ui');
     }
 
     protected function contentRepository(): ContentRepository

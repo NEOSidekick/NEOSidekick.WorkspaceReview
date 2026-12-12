@@ -21,7 +21,8 @@ import {
 import { ActionScopeInfo } from './ActionScopeInfo';
 
 import styles from './PublishingFooter.module.css';
-import { discardScope, selectAll } from '../selection';
+import { discardSelection, pagesAddedTo, selectAll, withDiscardDependents } from '../selection';
+import { DependentPages } from './DependentPages';
 import { useSelection } from '../useSelection';
 
 type Confirmation = 'none' | 'selected' | 'workspace' | 'shown';
@@ -55,7 +56,8 @@ export function PublishingFooter() {
     const hasSelection = selection.size > 0;
     // A document filter narrows the batch actions to the shown pages. The core
     // publish action would include hidden pages too. Publishing shown changes
-    // still requires their new or moved ancestors; discarding does not.
+    // still requires their new or moved ancestors; discarding them does not,
+    // but discarding such an ancestor takes the pages along that need it.
     const shownScope = useMemo(
         () => (isFiltered ? [...selectAll(allPages, pages, true)] : []),
         [isFiltered, allPages, pages],
@@ -68,7 +70,11 @@ export function PublishingFooter() {
     // Selected changes of hidden pages have no checkbox that could post them.
     const hiddenSelection = [...selection].filter((nodeAddress) => !shownNodeAddresses.has(nodeAddress));
     const changeCount = isFiltered ? shownScope.length : countChangedNodes(pages);
-    const discardNodeAddresses = useMemo(() => [...discardScope(pages, selection)], [pages, selection]);
+    const { discardNodeAddresses, dependentPages } = useMemo(() => {
+        const asked = discardSelection(pages, selection);
+        const scope = withDiscardDependents(allPages, asked);
+        return { discardNodeAddresses: [...scope], dependentPages: pagesAddedTo(allPages, asked, scope) };
+    }, [allPages, pages, selection]);
     const discardCount = discardNodeAddresses.length;
     const hasOtherChanges = isFiltered && allPages.length > pages.length;
     // While a card publishes or discards itself, the form carries its node
@@ -216,12 +222,15 @@ export function PublishingFooter() {
 
             {singleAction && (
                 <>
-                    <input
-                        type="hidden"
-                        form={PUBLISH_FORM_ID}
-                        name={NODES_FIELD_NAME}
-                        value={singleAction.nodeAddress}
-                    />
+                    {singleAction.nodeAddresses.map((nodeAddress) => (
+                        <input
+                            key={nodeAddress}
+                            type="hidden"
+                            form={PUBLISH_FORM_ID}
+                            name={NODES_FIELD_NAME}
+                            value={nodeAddress}
+                        />
+                    ))}
                     <button
                         ref={singleActionButton}
                         type="submit"
@@ -292,6 +301,7 @@ export function PublishingFooter() {
                       : translate('actions.confirmDiscardSelected', 'Really discard the selected changes in “{0}”?', [
                             workspace.title || workspace.name,
                         ])}
+                {confirmation !== 'workspace' && dependentPages.length > 0 && <DependentPages pages={dependentPages} />}
             </Dialog>
         </div>
     );

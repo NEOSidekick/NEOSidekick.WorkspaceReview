@@ -62,7 +62,7 @@ export interface ReviewActions {
     /** Shows the card of a change, switching only its page back to the change list. */
     showChangeInList(pageId: string, changeId: string): void;
     clearHighlight(): void;
-    runSingleAction(nodeAddress: string, action: PublishingAction): void;
+    runSingleAction(nodeAddresses: string[], action: PublishingAction): void;
     clearSingleAction(): void;
 }
 
@@ -99,10 +99,7 @@ export function ReviewStateProvider({
     const allTreeRows = useMemo(() => collectTreeRows(workspace, isMultiSite), [workspace, isMultiSite]);
     const siteRoots = useMemo(() => collectSiteRoots(allTreeRows), [allTreeRows]);
     const allPages = useMemo(() => changedPagesOf(allTreeRows), [allTreeRows]);
-    const filter = useMemo(
-        () => ({ documents: documentFilters, subtree }),
-        [documentFilters, subtree],
-    );
+    const filter = useMemo(() => ({ documents: documentFilters, subtree }), [documentFilters, subtree]);
     const treeRows = useMemo(
         () => (isNarrowed(filter) ? filterTreeRows(allTreeRows, filter) : allTreeRows),
         [allTreeRows, filter],
@@ -160,8 +157,8 @@ export function ReviewStateProvider({
             clearHighlight() {
                 dispatch({ type: 'clearHighlight' });
             },
-            runSingleAction(nodeAddress, action) {
-                dispatch({ type: 'setSingleAction', singleAction: { nodeAddress, action } satisfies SingleAction });
+            runSingleAction(nodeAddresses, action) {
+                dispatch({ type: 'setSingleAction', singleAction: { nodeAddresses, action } satisfies SingleAction });
             },
             clearSingleAction() {
                 dispatch({ type: 'setSingleAction', singleAction: null });

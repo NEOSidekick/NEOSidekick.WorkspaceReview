@@ -47,6 +47,7 @@ export const WORKSPACE_QUERY = `
                                 isRemoved
                                 lastModified
                                 publishable
+                                requires
                                 ancestors {
                                     node {
                                         ...NodeRefFields

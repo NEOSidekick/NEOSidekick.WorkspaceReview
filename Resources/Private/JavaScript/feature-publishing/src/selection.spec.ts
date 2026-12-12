@@ -3,164 +3,118 @@ import { describe, it } from 'node:test';
 
 import {
     allSelectionState,
-    discardScope,
+    discardSelection,
     pageSelectionState,
-    propagateUpwards,
+    pagesAddedTo,
     selectAll,
     toggleChange,
     togglePage,
+    withDiscardDependents,
 } from './selection';
 import type { SelectablePage } from './selection';
 
+// A new parent page with a new element and a plain edit, a new subpage below
+// it, an edited page below it, and an unrelated page. "requires" is what the
+// server computes: the new or moved pages a new or moved change lives in.
 const newParent: SelectablePage = {
-    nodePath: '/sites/example/new-parent',
-    isNew: true,
-    isMoved: false,
-    changes: [{ nodeAddress: 'parent-a', dimensions: '' }, { nodeAddress: 'parent-b', dimensions: '' }],
+    id: 'parent',
+    nodePath: '/sites/example/parent',
+    changes: [
+        { nodeAddress: 'parent-doc', nodePath: '/sites/example/parent', requires: ['parent'] },
+        { nodeAddress: 'parent-text', nodePath: '/sites/example/parent/main/text', requires: ['parent'] },
+    ],
+};
+
+const newChild: SelectablePage = {
+    id: 'child',
+    nodePath: '/sites/example/parent/child',
+    changes: [{ nodeAddress: 'child-doc', nodePath: '/sites/example/parent/child', requires: ['parent', 'child'] }],
 };
 
 const editedPage: SelectablePage = {
-    nodePath: '/sites/example/new-parent/child',
-    isNew: false,
-    isMoved: false,
-    changes: [{ nodeAddress: 'child-a', dimensions: '' }],
+    id: 'edited',
+    nodePath: '/sites/example/parent/edited',
+    changes: [{ nodeAddress: 'edited-text', nodePath: '/sites/example/parent/edited/main/text', requires: [] }],
 };
 
 const unrelatedPage: SelectablePage = {
+    id: 'other',
     nodePath: '/sites/example/other',
-    isNew: true,
-    isMoved: false,
-    changes: [{ nodeAddress: 'other-a', dimensions: '' }],
+    changes: [{ nodeAddress: 'other-doc', nodePath: '/sites/example/other', requires: ['other'] }],
 };
 
-const pages = [newParent, editedPage, unrelatedPage];
+const pages = [newParent, newChild, editedPage, unrelatedPage];
+const sorted = (selection: Iterable<string>) => [...selection].sort();
 
 describe('selection propagation', () => {
-    it('checks the new ancestor pages of a new node', () => {
-        const selection = toggleChange(
-            pages,
-            {
-                nodeAddress: 'content-a', dimensions: '',
-                nodePath: '/sites/example/new-parent/child/main/content',
-                isNew: true,
-                isMoved: false,
-            },
-            true,
-            new Set(),
-        );
-        deepStrictEqual([...selection].sort(), ['content-a', 'parent-a', 'parent-b']);
-    });
-
-    it('leaves a plain edit alone', () => {
-        const selection = toggleChange(
-            pages,
-            {
-                nodeAddress: 'content-a', dimensions: '',
-                nodePath: '/sites/example/new-parent/child/main/content',
-                isNew: false,
-                isMoved: false,
-            },
-            true,
-            new Set(),
-        );
-        deepStrictEqual([...selection], ['content-a']);
-    });
-
-    it('never propagates downwards', () => {
-        const selection = togglePage(pages, newParent, true, new Set());
-        deepStrictEqual([...selection].sort(), ['parent-a', 'parent-b']);
-    });
-
-    it('unchecks the ancestors again', () => {
-        const checked = toggleChange(
-            pages,
-            { nodeAddress: 'content-a', dimensions: '', nodePath: '/sites/example/new-parent/child/x', isMoved: true, isNew: false },
-            true,
-            new Set(),
-        );
-        const unchecked = toggleChange(
-            pages,
-            { nodeAddress: 'content-a', dimensions: '', nodePath: '/sites/example/new-parent/child/x', isMoved: true, isNew: false },
-            false,
-            checked,
-        );
-        deepStrictEqual([...unchecked], []);
-    });
-
-    it('ignores pages that are not an ancestor', () => {
-        const selection = propagateUpwards(pages, '/sites/example/new-parent/child/x', '', true, new Set());
-        strictEqual(selection.has('other-a'), false);
-    });
-
-    it('matches whole path segments and stays inside the dimensions of the change', () => {
-        const page = (nodePath: string, nodeAddress: string): SelectablePage => ({
-            nodePath,
-            isNew: true,
-            isMoved: false,
-            changes: [{ nodeAddress, dimensions: nodeAddress.slice(-2) }],
-        });
-        const variants = [
-            page('/sites/example/news', '/sites/example/news@user-admin;language=en'),
-            page('/sites/example/newsletter', '/sites/example/newsletter@user-admin;language=en'),
-            page('/sites/example/newsletter', '/sites/example/newsletter@user-admin;language=de'),
-        ];
-        const selection = toggleChange(
-            variants,
-            {
-                nodeAddress: '/sites/example/newsletter/main/text@user-admin;language=en', dimensions: 'en',
-                nodePath: '/sites/example/newsletter/main/text',
-                isNew: true,
-                isMoved: false,
-            },
-            true,
-            new Set(),
-        );
-        deepStrictEqual([...selection].sort(), [
-            '/sites/example/newsletter/main/text@user-admin;language=en',
-            '/sites/example/newsletter@user-admin;language=en',
+    it('checks the pages a new change requires', () => {
+        deepStrictEqual(sorted(toggleChange(pages, newChild.changes[0], true, new Set())), [
+            'child-doc',
+            'parent-doc',
+            'parent-text',
         ]);
     });
 
+    it('leaves a plain edit alone', () => {
+        deepStrictEqual(sorted(toggleChange(pages, editedPage.changes[0], true, new Set())), ['edited-text']);
+    });
+
+    it('unchecks the subpages of an unchecked new parent page', () => {
+        const checked = togglePage(pages, newChild, true, new Set(['edited-text', 'other-doc']));
+
+        const unchecked = togglePage(pages, newParent, false, checked);
+
+        deepStrictEqual(sorted(unchecked), ['edited-text', 'other-doc']);
+    });
+
+    it('unchecks the whole new page and its subpages with one of its new elements', () => {
+        const checked = togglePage(pages, newChild, true, new Set());
+
+        deepStrictEqual(sorted(toggleChange(pages, newParent.changes[1], false, checked)), []);
+    });
+
+    it('keeps the parent page checked when only the subpage is unchecked', () => {
+        const checked = togglePage(pages, newChild, true, new Set());
+
+        deepStrictEqual(sorted(togglePage(pages, newChild, false, checked)), ['parent-doc', 'parent-text']);
+    });
+
     it('takes the hidden new ancestor pages of a filtered review along', () => {
-        // Only the child page is shown; its new parent has to be published with it.
-        const newChild: SelectablePage = { ...editedPage, isNew: true };
-        const all = selectAll([newParent, newChild, unrelatedPage], [newChild], true);
-        deepStrictEqual([...all].sort(), ['child-a', 'parent-a', 'parent-b']);
+        const all = selectAll(pages, [newChild], true);
+
+        deepStrictEqual(sorted(all), ['child-doc', 'parent-doc', 'parent-text']);
         strictEqual(allSelectionState([newChild], all), 'all');
     });
 
     it('reports the selection state of a page and of the whole stream', () => {
         const all = selectAll(pages, pages, true);
+
         strictEqual(allSelectionState(pages, all), 'all');
         strictEqual(allSelectionState(pages, new Set()), 'none');
-        strictEqual(pageSelectionState(newParent, new Set(['parent-a'])), 'some');
+        strictEqual(pageSelectionState(newParent, new Set(['parent-doc'])), 'some');
         strictEqual(pageSelectionState(newParent, all), 'all');
     });
+});
 
-    it('discards only the shown page without its hidden publishing dependencies', () => {
-        const newChild = { ...editedPage, isNew: true };
-        const selected = selectAll([newParent, newChild], [newChild], true);
-        deepStrictEqual([...discardScope([newChild], selected)], ['child-a']);
-        deepStrictEqual([...discardScope([newChild], new Set())], ['child-a']);
+describe('discard', () => {
+    it('discards only the shown changes, without the hidden ancestors checked for publishing', () => {
+        const selected = selectAll(pages, [newChild], true);
+
+        deepStrictEqual(sorted(discardSelection([newChild], selected)), ['child-doc']);
+        deepStrictEqual(sorted(discardSelection([newChild], new Set())), ['child-doc']);
     });
 
-    it('discards only selected shown changes and keeps dimension variants separate', () => {
-        const page = {
-            ...editedPage,
-            changes: [
-                { nodeAddress: '/child@user-admin;language=de', dimensions: 'de' },
-                { nodeAddress: '/child/main/text@user-admin;language=de', dimensions: 'de' },
-            ],
-        };
+    it('takes the changes along that require a discarded page, and names their pages', () => {
+        const scope = withDiscardDependents(pages, ['parent-doc']);
+
+        deepStrictEqual(sorted(scope), ['child-doc', 'parent-doc', 'parent-text']);
         deepStrictEqual(
-            [
-                ...discardScope(
-                    [page],
-                    new Set(['/child@user-admin;language=de', '/child@user-admin;language=en', 'parent-a']),
-                ),
-            ],
-            ['/child@user-admin;language=de'],
+            pagesAddedTo(pages, ['parent-doc'], scope).map((page) => page.id),
+            ['child'],
         );
-        deepStrictEqual([...discardScope([page], new Set(['parent-a']))], []);
+    });
+
+    it('takes nothing along for an element of a new page', () => {
+        deepStrictEqual(sorted(withDiscardDependents(pages, ['parent-text'])), ['parent-text']);
     });
 });

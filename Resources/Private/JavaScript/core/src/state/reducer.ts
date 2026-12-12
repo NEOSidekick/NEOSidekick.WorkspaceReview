@@ -1,7 +1,8 @@
 import type { PublishingAction, ViewMode } from '../types';
 
 export interface SingleAction {
-    nodeAddress: string;
+    /** The card's node, and for a discard what has to go with it. */
+    nodeAddresses: string[];
     action: PublishingAction;
 }
 

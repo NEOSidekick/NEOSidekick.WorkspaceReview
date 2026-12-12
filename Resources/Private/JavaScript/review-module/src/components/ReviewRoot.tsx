@@ -9,7 +9,13 @@ import {
     useIntl,
     useWorkspaceQuery,
 } from '@neosidekick/workspace-review-core';
-import type { DocumentFilter, FeatureFlags, ModuleUris, PopupResult } from '@neosidekick/workspace-review-core';
+import type {
+    DocumentFilter,
+    FeatureFlags,
+    ModuleUris,
+    PopupResult,
+    PublishingError,
+} from '@neosidekick/workspace-review-core';
 import { ChangeListSkeleton } from '@neosidekick/workspace-review-change-list';
 import { PageTreeSkeleton } from '@neosidekick/workspace-review-page-tree';
 import { PublishingFooterSkeleton } from '@neosidekick/workspace-review-publishing';
@@ -27,6 +33,8 @@ interface ReviewRootProps {
     isPopup: boolean;
     /** What the publishing action that led here did; only ever set in a popup. */
     popupResults: PopupResult[];
+    /** Why the publishing action that led here was refused. */
+    publishingError: PublishingError | null;
     notify: (message: string) => void;
 }
 
@@ -40,6 +48,7 @@ export function ReviewRoot({
     uris,
     isPopup,
     popupResults,
+    publishingError,
     notify,
 }: ReviewRootProps) {
     const translate = useIntl();
@@ -81,7 +90,7 @@ export function ReviewRoot({
             initialSubtree={initialSubtree}
             isPopup={isPopup}
         >
-            <App popupResults={popupResults} />
+            <App popupResults={popupResults} publishingError={publishingError} />
         </ReviewStateProvider>
     );
 }

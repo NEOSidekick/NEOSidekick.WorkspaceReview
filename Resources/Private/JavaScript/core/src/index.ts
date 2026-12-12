@@ -7,6 +7,7 @@ export * from './graphql';
 export * from './query';
 export * from './visualRegistry';
 export * from './popup';
+export * from './publishingError';
 export * from './ReviewApplicationWrapper';
 export * from './domain/ancestors';
 export * from './domain/features';

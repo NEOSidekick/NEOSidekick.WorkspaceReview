@@ -27,6 +27,7 @@ use Neos\Neos\FrontendRouting\NodeUriBuilderFactory;
 use Neos\Neos\FrontendRouting\SiteDetection\SiteDetectionFailedException;
 use Neos\Neos\FrontendRouting\SiteDetection\SiteDetectionResult;
 use Neos\Neos\PendingChangesProjection\Change;
+use NEOSidekick\WorkspaceReview\Domain\Publishing\PublishingDependencies;
 use NEOSidekick\WorkspaceReview\GraphQL\Context\ReviewContext;
 
 /**
@@ -102,6 +103,12 @@ class ReviewService
      */
     protected $nodeTypeIconService;
 
+    /**
+     * @Flow\Inject
+     * @var PublishingDependencyService
+     */
+    protected $publishingDependencyService;
+
     /** @var array<string, Node[]> the children per parent, for the review being built */
     protected array $childrenByParent = [];
 
@@ -139,7 +146,9 @@ class ReviewService
     protected function buildSites(ContentRepository $contentRepository, Workspace $workspace, WorkspaceName $baseWorkspaceName, ActionRequest $request): array
     {
         $sites = [];
-        foreach ($this->computeSiteChanges($contentRepository, $workspace, $baseWorkspaceName) as $siteNodeName => $site) {
+        $siteChanges = $this->computeSiteChanges($contentRepository, $workspace, $baseWorkspaceName);
+        $dependencies = $this->publishingDependencyService->fromSiteChanges($siteChanges);
+        foreach ($siteChanges as $siteNodeName => $site) {
             $dimensions = [];
             foreach ($site['documents'] as $dimensionHash => $documents) {
                 foreach ($documents as $documentPath => $document) {
@@ -159,7 +168,8 @@ class ReviewService
                     'pages' => $this->buildPages(
                         $this->pageTreeService->computePageTree($documents),
                         $baseWorkspaceName,
-                        $request
+                        $request,
+                        $dependencies
                     ),
                 ];
             }
@@ -182,7 +192,7 @@ class ReviewService
      * @param array<int, array<string, mixed>> $entries page tree entries
      * @return array<int, array<string, mixed>>
      */
-    protected function buildPages(array $entries, WorkspaceName $baseWorkspaceName, ActionRequest $request): array
+    protected function buildPages(array $entries, WorkspaceName $baseWorkspaceName, ActionRequest $request, PublishingDependencies $dependencies): array
     {
         $pages = [];
         foreach ($entries as $entry) {
@@ -192,7 +202,7 @@ class ReviewService
                 'hasChildren' => $entry['hasChildren'],
                 'page' => $entry['document'] === null
                     ? null
-                    : $this->buildChangedPage($entry['document'], $baseWorkspaceName, $request),
+                    : $this->buildChangedPage($entry['document'], $baseWorkspaceName, $request, $dependencies),
             ];
         }
         return $pages;
@@ -202,7 +212,7 @@ class ReviewService
      * @param array<string, mixed> $document
      * @return array<string, mixed> a ChangedPage as the SDL describes it
      */
-    protected function buildChangedPage(array $document, WorkspaceName $baseWorkspaceName, ActionRequest $request): array
+    protected function buildChangedPage(array $document, WorkspaceName $baseWorkspaceName, ActionRequest $request, PublishingDependencies $dependencies): array
     {
         /** @var Node $documentNode */
         $documentNode = $document['documentNode'];
@@ -211,20 +221,19 @@ class ReviewService
 
         $changes = [];
         foreach ($document['changes'] ?? [] as $change) {
+            $requires = $dependencies->requiredPageIds(NodeAddress::fromNode($change['node'])->toJson());
             $changes[] = $this->nodeChangeService->buildChange(
                 $change['node'],
                 $baseWorkspaceName,
                 (bool)($change['isNew'] ?? false),
                 (bool)($change['isMoved'] ?? false),
                 (bool)($change['recordedMove'] ?? false),
-                // The core disables the single-node publish button inside a new
-                // page, because publishing the element alone would orphan it.
-                !$isNew
-            ) + ['ancestors' => $this->buildAncestors($change['node'])];
+                $requires === []
+            ) + ['ancestors' => $this->buildAncestors($change['node']), 'requires' => $requires];
         }
 
         return [
-            'id' => $documentNode->aggregateId->value . '-' . $documentNode->dimensionSpacePoint->hash,
+            'id' => PublishingDependencyService::pageId($documentNode),
             'node' => $this->buildNodeRef($documentNode),
             'nodePath' => $this->nodeAccessService->nodePath($documentNode),
             'breadcrumb' => array_map([$this, 'buildNodeRef'], $this->collectBreadcrumb($documentNode)),
