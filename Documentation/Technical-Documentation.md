@@ -225,6 +225,7 @@ yarn build     # or: yarn watch
 - **Document filters and popup results use Neos 9 identities.** Node aggregate ids and node addresses replace node paths and context paths; the popup result carries `nodeAddress` instead of `contextPath`.
 - **Times after a rebase.** Publishing part of a workspace rebases the rest, which sets the modification time of the remaining changes to the time of the rebase.
 - **The edit button opens the Neos UI in the user's own workspace,** as the Neos 9 UI always does.
+- **A moved or deleted page needs no subpages.** In Neos 8 a move or a deletion is a change of every node below the page, so 1.x keeps those subpages with the page. In Neos 9 the pending changes hold only the moved page (`NodeAggregateWasMoved`) or the deleted one (the `removed` subtree tag); the pages below follow it in the content graph. Publishing that one change publishes the whole move or deletion, and a review narrowed to the page shows all of it. Edits on a subpage stay changes of their own, as they are no part of the move or deletion. `Tests/Functional/Domain/Publishing/PagesWithSubpagesTest` keeps this true.
 
 ## Tests
 
@@ -234,3 +235,10 @@ ddev exec bin/phpunit --configuration Build/BuildEssentials/PhpUnit/UnitTests.xm
 ```
 
 GitHub Actions runs the same suite plus `phpcs` and `phpstan` on PHP 8.3 and 8.4 × Neos 9.0 and 9.1.
+
+The functional tests run against a real content repository and need a MySQL or MariaDB database in the `Testing` context, as the Neos 9 content graph does not support SQLite. GitHub Actions does not run them. Their node types are in `Configuration/Testing/NodeTypes.yaml`.
+
+```bash
+ddev exec FLOW_CONTEXT=Testing bin/phpunit --configuration Build/BuildEssentials/PhpUnit/FunctionalTests.xml \
+  DistributionPackages/NEOSidekick.WorkspaceReview/Tests/Functional
+```

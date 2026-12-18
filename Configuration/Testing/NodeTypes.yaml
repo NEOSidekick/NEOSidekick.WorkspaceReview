@@ -1,0 +1,7 @@
+'NEOSidekick.WorkspaceReview.Testing:Site':
+  superTypes:
+    'Neos.Neos:Site': true
+
+'NEOSidekick.WorkspaceReview.Testing:Page':
+  superTypes:
+    'Neos.Neos:Document': true
