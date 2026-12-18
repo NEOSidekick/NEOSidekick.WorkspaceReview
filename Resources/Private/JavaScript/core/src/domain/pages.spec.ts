@@ -233,6 +233,80 @@ describe('document filter', () => {
         );
     });
 
+    describe('a moved page with the subpages that moved along', () => {
+        // As the server sends "requires" for a moved page: its own changes
+        // need the subpages that moved along with it (#38), a new subpage and
+        // a page moved in from elsewhere need the moved page.
+        const requiring = (changedPage: ReturnType<typeof page>, requires: string[]) => ({
+            ...changedPage,
+            changes: changedPage.changes.map((change) => ({ ...change, requires })),
+        });
+        const unit = ['moved', 'child', 'grandchild'];
+        const movedRows = [
+            row('root', 0, null, -1, '/sites/example'),
+            row('target', 1, requiring(page('target', '/sites/example/target', 1), ['target']), 0),
+            row('moved', 2, requiring(page('moved', '/sites/example/target/moved', 3), ['target', ...unit]), 1),
+            row('child', 3, requiring(page('child', '/sites/example/target/moved/child', 2), ['target', ...unit]), 2),
+            row('team', 3, null, -1, '/sites/example/target/moved/team'),
+            row(
+                'grandchild',
+                4,
+                requiring(page('grandchild', '/sites/example/target/moved/team/grandchild', 1), ['target', ...unit]),
+                3,
+            ),
+            row(
+                'fresh',
+                3,
+                requiring(page('fresh', '/sites/example/target/moved/fresh', 1), ['target', ...unit, 'fresh']),
+                4,
+            ),
+            row('other', 1, page('other', '/sites/example/other', 1), 5),
+        ];
+        const narrowedToMoved = byDocuments([
+            parseDocumentFilter('/sites/example/target/moved@user-admin;language=de'),
+        ]);
+
+        it('lists the subpages that moved along, not the pages that only need the moved page', () => {
+            deepStrictEqual(summary(filterTreeRows(movedRows, narrowedToMoved)), [
+                ['root', null, -1],
+                // The new parent page is published along, but stays hidden.
+                ['target', null, -1],
+                ['moved', 'moved', 0],
+                ['child', 'child', 1],
+                ['team', null, -1],
+                ['grandchild', 'grandchild', 2],
+            ]);
+        });
+
+        it('counts the subpages that moved along in the scope of a popup', () => {
+            const shown = filterTreeRows(movedRows, narrowedToMoved).flatMap((entry) =>
+                entry.page ? [entry.page] : [],
+            );
+            strictEqual(countChangedNodes(shown), 6);
+            // Once the moved page is published, its subpages still count.
+            strictEqual(countChangedNodes(shown.filter((shownPage) => shownPage.id !== 'moved')), 3);
+        });
+
+        it('applies the subtree filter to the subpages that moved along as well', () => {
+            const filtered = filterTreeRows(movedRows, {
+                ...narrowedToMoved,
+                subtree: parseDocumentFilter('/sites/example/target/moved/team'),
+            });
+            deepStrictEqual(summary(filtered), [
+                ['root', null, -1],
+                ['target', null, -1],
+                ['moved', null, -1],
+                ['team', null, -1],
+                ['grandchild', 'grandchild', 0],
+            ]);
+        });
+
+        it('adds nothing for another dimension combination', () => {
+            const english = byDocuments([parseDocumentFilter('/sites/example/target/moved@user-admin;language=en')]);
+            deepStrictEqual(summary(filterTreeRows(movedRows, english)), []);
+        });
+    });
+
     it('names a subtree by its Neos site and the pages down to it', () => {
         strictEqual(subtreeLabel(rows, '/sites/example/team/jobs', true), 'Example › team › jobs');
         strictEqual(subtreeLabel(rows, '/sites/example/team/jobs', false), 'root › team › jobs');

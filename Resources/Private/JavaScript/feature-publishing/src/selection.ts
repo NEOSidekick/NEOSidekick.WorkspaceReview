@@ -13,8 +13,10 @@ export type SelectablePage = Pick<ChangedPage, 'id' | 'nodePath'> & {
 };
 
 /*
- * The server tells each change which new or moved pages it can only be
- * published with ("requires", see PublishingDependencies in PHP). Checking a
+ * The server tells each change which pages it can only be published with
+ * ("requires", see PublishingDependencies in PHP): the new, moved or deleted
+ * pages it lives in, and for a moved or deleted page the subpages that moved
+ * or were deleted along with it, transitively. Checking a
  * change checks those pages, unchecking such a page unchecks everything that
  * requires it, and discarding the document node of such a page discards
  * everything that requires it. The server rejects any selection that breaks

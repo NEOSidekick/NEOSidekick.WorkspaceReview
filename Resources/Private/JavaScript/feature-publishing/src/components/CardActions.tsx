@@ -74,7 +74,7 @@ export function CardActions({ change }: { change: NodeChange }) {
                         !change.publishable
                             ? translate(
                                   'actions.cantPublishAlone',
-                                  'This change needs its new or moved page. Check the page to publish them together.',
+                                  'This change needs its new, moved or deleted page. Check the page to publish them together.',
                               )
                             : nestedCount === 0
                               ? translate('actions.publishChange', 'Publish this change')

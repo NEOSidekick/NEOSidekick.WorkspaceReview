@@ -35,7 +35,7 @@ export function ActionScopeInfo() {
                 <p>
                     {translate(
                         'actions.scopeSelection',
-                        'To act on individual changes, select the content changes instead of their page. Publishing also adds new or moved parent pages to the selection. Discarding a new or moved page also discards its new or moved subpages.',
+                        'To act on individual changes, select the content changes instead of their page. Publishing also adds new, moved or deleted parent pages to the selection, and a moved or deleted page takes along the subpages that moved or were deleted with it. Discarding such a page also discards the pages that belong with it.',
                     )}
                 </p>
             </Dialog>

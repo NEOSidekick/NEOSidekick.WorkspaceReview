@@ -53,14 +53,19 @@ class PublishingDependencyService
                             'contextPath' => $node->getContextPath(),
                             'nodePath' => $node->getPath(),
                             'isNewOrMoved' => ($change['isNew'] ?? false) || ($change['isMoved'] ?? false),
+                            'isRemoved' => $node->isRemoved(),
                         ];
                     }
                     $pages[] = [
                         'id' => self::pageId($documentNode, (string)$dimensionHash),
                         'label' => (string)$documentNode->getLabel(),
                         'nodePath' => $documentNode->getPath(),
+                        // Without the path in the base workspace, a moved page
+                        // carries no subpages.
+                        'basePath' => $document['basePath'] ?? null,
                         'dimensions' => (string)$dimensionHash,
                         'isNewOrMoved' => ($document['isNew'] ?? false) || ($document['isMoved'] ?? false),
+                        'isRemoved' => $documentNode->isRemoved(),
                         'changes' => $changes,
                     ];
                 }

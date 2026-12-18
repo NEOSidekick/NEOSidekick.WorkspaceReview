@@ -56,7 +56,7 @@ export function PublishingFooter() {
     const hasSelection = selection.size > 0;
     // A document filter narrows the batch actions to the shown pages. The core
     // publish action would include hidden pages too. Publishing shown changes
-    // still requires their new or moved ancestors; discarding them does not,
+    // still requires the pages they need, also hidden ones; discarding them does not,
     // but discarding such an ancestor takes the pages along that need it.
     const shownScope = useMemo(
         () => (isFiltered ? [...selectAll(allPages, pages, true)] : []),

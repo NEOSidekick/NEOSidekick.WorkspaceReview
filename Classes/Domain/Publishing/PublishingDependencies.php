@@ -11,22 +11,34 @@ namespace NEOSidekick\WorkspaceReview\Domain\Publishing;
 /**
  * Which changes of a workspace can only be published or discarded together.
  *
- * A new or moved node exists in the base workspace only once the new or moved
- * pages it lives in are published as well. Every such page of the same
- * dimensions, its own page included, is "required" by the change. A plain
- * edit requires nothing. The browser takes these pages along when a change is
- * checked; the server rejects a selection that lacks them.
+ * A new, moved or removed node exists in the base workspace as it should only
+ * once the new, moved or removed pages it lives in are published as well.
+ * Every such page of the same dimensions, its own page included, is
+ * "required" by the change. A plain edit requires nothing.
  *
- * Publishing a change needs the new or moved changes of every page it
- * requires. Discarding the document node of such a page needs every change
- * that requires the page, or those changes would be left without a parent.
+ * Neos 8 also changes every node below a moved page, and removes every node
+ * below a removed page, each as a change of its own. So the document node of
+ * a moved or removed page also requires the subpages that were below it in
+ * the base workspace and moved or were removed along with it. A new subpage
+ * and a page moved in from elsewhere are not required by it: they require the
+ * page instead.
+ *
+ * The requirements are transitive: a change requires everything its required
+ * pages require. A moved page and the subpages that moved along with it thus
+ * form one unit that is only published or discarded as a whole.
+ *
+ * The browser takes the required pages along when a change is checked; the
+ * server rejects a selection that lacks them. Publishing a change needs every
+ * change of each page it requires that requires that page. Discarding the
+ * document node of such a page needs every change that requires the page, or
+ * those changes would be left without a parent.
  *
  * The review module and the plugin share this one rule.
  */
 final class PublishingDependencies
 {
     /**
-     * @var array<string, array{id: string, label: string, nodePath: string, isNewOrMoved: bool, anchor: string|null, changes: string[]}>
+     * @var array<string, array{id: string, label: string, nodePath: string, anchor: string|null, changes: string[]}>
      */
     private array $pages = [];
 
@@ -36,7 +48,11 @@ final class PublishingDependencies
     private array $changes = [];
 
     /**
-     * @param array<int, array{id: string, label: string, nodePath: string, dimensions: string, isNewOrMoved: bool, changes: array<int, array{contextPath: string, nodePath: string, isNewOrMoved: bool}>}> $pages
+     * "basePath" is the path of the page in the base workspace, null for a new
+     * page; without it a moved page carries no subpages. "isRemoved" defaults
+     * to false.
+     *
+     * @param array<int, array{id: string, label: string, nodePath: string, basePath?: string|null, dimensions: string, isNewOrMoved: bool, isRemoved?: bool, changes: array<int, array{contextPath: string, nodePath: string, isNewOrMoved: bool, isRemoved?: bool}>}> $pages
      *        every changed page of a workspace, each dimension variant a page of its own
      */
     public function __construct(array $pages)
@@ -52,29 +68,35 @@ final class PublishingDependencies
                 'id' => $page['id'],
                 'label' => $page['label'],
                 'nodePath' => $page['nodePath'],
-                'isNewOrMoved' => $page['isNewOrMoved'],
                 'anchor' => $anchor,
                 'changes' => array_column($page['changes'], 'contextPath'),
             ];
         }
 
+        $directRequires = [];
         foreach ($pages as $page) {
+            $carried = self::carriedPageIds($page, $pages);
             foreach ($page['changes'] as $change) {
                 $requires = [];
-                if ($change['isNewOrMoved']) {
+                if ($change['isNewOrMoved'] || ($change['isRemoved'] ?? false)) {
                     foreach ($pages as $candidate) {
                         if (
-                            $candidate['isNewOrMoved']
+                            self::isNewMovedOrRemoved($candidate)
                             && $candidate['dimensions'] === $page['dimensions']
                             && self::isSelfOrBelow($change['nodePath'], $candidate['nodePath'])
                         ) {
                             $requires[] = $candidate['id'];
                         }
                     }
+                    if ($change['nodePath'] === $page['nodePath']) {
+                        $requires = array_merge($requires, $carried);
+                    }
                 }
-                $this->changes[$change['contextPath']] = ['pageId' => $page['id'], 'requires' => $requires];
+                $directRequires[$change['contextPath']] = ['pageId' => $page['id'], 'requires' => $requires];
             }
         }
+
+        $this->changes = self::withTransitiveRequires($directRequires, array_keys($this->pages));
     }
 
     /**
@@ -164,6 +186,106 @@ final class PublishingDependencies
     {
         $page = $this->pages[$pageId];
         return ['id' => $page['id'], 'label' => $page['label'], 'nodePath' => $page['nodePath'], 'changes' => $page['changes']];
+    }
+
+    /**
+     * The subpages the document node of a moved or removed page carries: those
+     * of the same dimensions that were below it in the base workspace and
+     * moved or were removed along with it.
+     *
+     * @param array<string, mixed> $page
+     * @param array<int, array<string, mixed>> $pages
+     * @return string[]
+     */
+    private static function carriedPageIds(array $page, array $pages): array
+    {
+        $basePath = $page['basePath'] ?? null;
+        if ($basePath === null || !self::isMovedOrRemoved($page)) {
+            return [];
+        }
+        $carried = [];
+        foreach ($pages as $candidate) {
+            $candidateBasePath = $candidate['basePath'] ?? null;
+            if (
+                $candidate['id'] !== $page['id']
+                && $candidateBasePath !== null
+                && self::isMovedOrRemoved($candidate)
+                && $candidate['dimensions'] === $page['dimensions']
+                && self::isSelfOrBelow($candidate['nodePath'], $page['nodePath'])
+                && self::isSelfOrBelow($candidateBasePath, $basePath)
+            ) {
+                $carried[] = $candidate['id'];
+            }
+        }
+        return $carried;
+    }
+
+    /**
+     * Adds to every change what its required pages require, in page order.
+     * What a page requires is what the changes on it require that require the
+     * page itself, the ones a publish of the page needs.
+     *
+     * @param array<string, array{pageId: string, requires: string[]}> $changes
+     * @param string[] $pageOrder
+     * @return array<string, array{pageId: string, requires: string[]}>
+     */
+    private static function withTransitiveRequires(array $changes, array $pageOrder): array
+    {
+        $pageRequires = [];
+        foreach ($changes as $change) {
+            if (in_array($change['pageId'], $change['requires'], true)) {
+                $pageRequires[$change['pageId']] = array_merge($pageRequires[$change['pageId']] ?? [], $change['requires']);
+            }
+        }
+
+        $closures = [];
+        foreach (array_keys($pageRequires) as $pageId) {
+            $closure = [$pageId => true];
+            $queue = [$pageId];
+            while ($queue !== []) {
+                foreach ($pageRequires[array_shift($queue)] ?? [] as $requiredPageId) {
+                    if (!isset($closure[$requiredPageId])) {
+                        $closure[$requiredPageId] = true;
+                        $queue[] = $requiredPageId;
+                    }
+                }
+            }
+            $closures[$pageId] = $closure;
+        }
+
+        foreach ($changes as $contextPath => $change) {
+            $required = array_fill_keys($change['requires'], true);
+            foreach ($change['requires'] as $pageId) {
+                $required += $closures[$pageId] ?? [];
+            }
+            $changes[$contextPath]['requires'] = array_values(array_filter(
+                $pageOrder,
+                static fn (string $pageId): bool => isset($required[$pageId])
+            ));
+        }
+        return $changes;
+    }
+
+    /**
+     * @param array<string, mixed> $page
+     */
+    private static function isNewMovedOrRemoved(array $page): bool
+    {
+        return $page['isNewOrMoved'] || ($page['isRemoved'] ?? false);
+    }
+
+    /**
+     * Moved means known to the base workspace under another path; a new page
+     * has no base path. A page only reordered among its siblings keeps its
+     * path, so its subpages keep theirs and it carries none of them.
+     *
+     * @param array<string, mixed> $page
+     */
+    private static function isMovedOrRemoved(array $page): bool
+    {
+        $basePath = $page['basePath'] ?? null;
+        return ($page['isRemoved'] ?? false)
+            || ($page['isNewOrMoved'] && $basePath !== null && $basePath !== $page['nodePath']);
     }
 
     /**

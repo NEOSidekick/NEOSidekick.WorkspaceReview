@@ -14,6 +14,7 @@ use Neos\Neos\Domain\Repository\SiteRepository;
 use Neos\Neos\Domain\Service\ContentContext;
 use NEOSidekick\WorkspaceReview\Domain\Service\NodeChangeService;
 use NEOSidekick\WorkspaceReview\Domain\Service\PropertyLabelService;
+use NEOSidekick\WorkspaceReview\Domain\Service\PublishingDependencyService;
 use NEOSidekick\WorkspaceReview\Domain\Service\ReviewService;
 
 class ReviewServiceTest extends UnitTestCase
@@ -122,6 +123,79 @@ class ReviewServiceTest extends UnitTestCase
 
         self::assertFalse($document['isNew']);
         self::assertTrue($document['isMoved']);
+    }
+
+    /**
+     * The path of a document in the base workspace tells the subpages that
+     * moved along with a moved page from those created below it, so the moved
+     * page cannot be published without them.
+     *
+     * @test
+     */
+    public function aMovedPageIsPublishedOnlyWithTheSubpagesThatMovedAlong(): void
+    {
+        $dimensions = ['language' => ['de']];
+        $page = $this->createChangedNode('page', '/sites/example/new/page', $dimensions);
+        $subpage = $this->createChangedNode('subpage', '/sites/example/new/page/subpage', $dimensions);
+        $created = $this->createChangedNode('created', '/sites/example/new/page/created', $dimensions);
+        $basePaths = [
+            'page' => '/sites/example/old/page',
+            'subpage' => '/sites/example/old/page/subpage',
+        ];
+
+        $service = $this->createService(
+            [$page, $subpage, $created],
+            [$page, $subpage, $created],
+            fn(NodeInterface $node): ?NodeInterface => isset($basePaths[$node->getIdentifier()])
+                ? $this->createNode($basePaths[$node->getIdentifier()], $dimensions)
+                : null
+        );
+
+        $siteChanges = $service->computeSiteChanges($this->createMock(Workspace::class));
+        $documents = reset($siteChanges['example']['documents']);
+        $dependencies = PublishingDependencyService::fromSiteChanges($siteChanges);
+        $dimensionHash = (string)array_key_first($siteChanges['example']['documents']);
+
+        self::assertSame('/sites/example/old/page', $documents['new/page']['basePath']);
+        self::assertNull($documents['new/page/created']['basePath']);
+        self::assertSame(
+            ['subpage-' . $dimensionHash],
+            array_column($dependencies->missingForPublish(['page@user']), 'id')
+        );
+    }
+
+    /**
+     * A reorder keeps the path, so the reordered page is neither new nor
+     * moved, and a subpage moved inside it on its own is not required to
+     * publish it.
+     *
+     * @test
+     */
+    public function aReorderedPageIsPublishedWithoutTheSubpagesChangedBelowIt(): void
+    {
+        $dimensions = ['language' => ['de']];
+        $page = $this->createChangedNode('page', '/sites/example/page', $dimensions);
+        $subpage = $this->createChangedNode('subpage', '/sites/example/page/other/subpage', $dimensions);
+        $basePaths = [
+            'page' => '/sites/example/page',
+            'subpage' => '/sites/example/page/subpage',
+        ];
+
+        $service = $this->createService(
+            [$page, $subpage],
+            [$page, $subpage],
+            fn(NodeInterface $node): ?NodeInterface => $this->createNode($basePaths[$node->getIdentifier()], $dimensions)
+        );
+
+        $siteChanges = $service->computeSiteChanges($this->createMock(Workspace::class));
+        $documents = reset($siteChanges['example']['documents']);
+        $dependencies = PublishingDependencyService::fromSiteChanges($siteChanges);
+
+        self::assertFalse($documents['page']['isMoved']);
+        self::assertFalse($documents['page']['changes']['']['isMoved']);
+        self::assertSame('/sites/example/page', $documents['page']['basePath']);
+        self::assertSame([], $dependencies->missingForPublish(['page@user']));
+        self::assertSame([], $dependencies->requiredPageIds('page@user'));
     }
 
     /**
@@ -389,6 +463,22 @@ class ReviewServiceTest extends UnitTestCase
                 return $this->documentsByNode[$node] ?? null;
             }
         };
+    }
+
+    /**
+     * A node with what PublishingDependencyService reads of it; its context
+     * path is "<identifier>@user".
+     *
+     * @param array<string, array<int, string>> $dimensions
+     */
+    private function createChangedNode(string $identifier, string $path, array $dimensions): NodeInterface
+    {
+        $node = $this->createNode($path, $dimensions);
+        $node->method('getIdentifier')->willReturn($identifier);
+        $node->method('getContextPath')->willReturn($identifier . '@user');
+        $node->method('getLabel')->willReturn(ucfirst($identifier));
+        $node->method('isRemoved')->willReturn(false);
+        return $node;
     }
 
     /**

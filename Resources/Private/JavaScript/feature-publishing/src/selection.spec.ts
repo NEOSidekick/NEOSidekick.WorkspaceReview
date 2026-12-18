@@ -120,6 +120,60 @@ describe('discard', () => {
     });
 });
 
+describe('a moved page with the subpages that moved along', () => {
+    // As the server sends "requires" for a moved page (#38): the moved page
+    // and the subpage that moved along require each other, a new subpage
+    // requires both, and the moved page does not require the new subpage.
+    const unit = ['moved', 'movedChild'];
+    const moved: SelectablePage = {
+        id: 'moved',
+        nodePath: '/sites/example/moved',
+        changes: [
+            { contextPath: 'moved-doc', nodePath: '/sites/example/moved', requires: unit },
+            { contextPath: 'moved-text', nodePath: '/sites/example/moved/main/text', requires: unit },
+        ],
+    };
+    const movedChild: SelectablePage = {
+        id: 'movedChild',
+        nodePath: '/sites/example/moved/child',
+        changes: [
+            { contextPath: 'child-doc', nodePath: '/sites/example/moved/child', requires: unit },
+            { contextPath: 'child-text', nodePath: '/sites/example/moved/child/main/text', requires: unit },
+        ],
+    };
+    const freshChild: SelectablePage = {
+        id: 'fresh',
+        nodePath: '/sites/example/moved/fresh',
+        changes: [{ contextPath: 'fresh-doc', nodePath: '/sites/example/moved/fresh', requires: [...unit, 'fresh'] }],
+    };
+    const movedPages = [moved, movedChild, freshChild];
+
+    it('checks the subpages that moved along with the moved page, not a new subpage', () => {
+        deepStrictEqual(sorted(togglePage(movedPages, moved, true, new Set())), [
+            'child-doc',
+            'child-text',
+            'moved-doc',
+            'moved-text',
+        ]);
+    });
+
+    it('unchecks the whole move, and what needs it, with one of its subpages', () => {
+        const checked = togglePage(movedPages, freshChild, true, new Set());
+
+        deepStrictEqual(sorted(togglePage(movedPages, movedChild, false, checked)), []);
+    });
+
+    it('discards the whole move with one of its subpages', () => {
+        const scope = withDiscardDependents(movedPages, ['child-doc', 'child-text']);
+
+        deepStrictEqual(sorted(scope), ['child-doc', 'child-text', 'fresh-doc', 'moved-doc', 'moved-text']);
+        deepStrictEqual(
+            pagesAddedTo(movedPages, ['child-doc', 'child-text'], scope).map((page) => page.id),
+            ['moved', 'fresh'],
+        );
+    });
+});
+
 describe('nested changes', () => {
     const page = {
         changes: [
