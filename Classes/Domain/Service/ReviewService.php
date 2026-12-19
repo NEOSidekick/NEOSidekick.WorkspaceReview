@@ -449,8 +449,9 @@ class ReviewService
      * The core looks both up in "live" without dimension values: in a chained
      * workspace it calls a page new that the target already has, and it
      * misses a new translation whose other-language variant is published.
+     * "basePath" is the node's path in the base workspace, null for a new one.
      *
-     * @return array{isNew: bool, isMoved: bool}
+     * @return array{isNew: bool, isMoved: bool, basePath: string|null}
      */
     protected function flagsAgainstBaseWorkspace(NodeInterface $node): array
     {
@@ -458,6 +459,7 @@ class ReviewService
         return [
             'isNew' => $originalNode === null,
             'isMoved' => $originalNode !== null && $originalNode->getPath() !== $node->getPath(),
+            'basePath' => $originalNode === null ? null : $originalNode->getPath(),
         ];
     }
 
@@ -465,7 +467,8 @@ class ReviewService
      * Builds an array of changes for the sites in the given workspace - a port
      * of the core module controller's computeSiteChanges(). Unlike the core,
      * "isNew" and "isMoved" refer to the base workspace, see
-     * flagsAgainstBaseWorkspace().
+     * flagsAgainstBaseWorkspace(), and every document carries its "basePath"
+     * there.
      *
      * @return array<string, array<string, mixed>>
      */
@@ -513,6 +516,7 @@ class ReviewService
                     $flags = $this->flagsAgainstBaseWorkspace($document['documentNode']);
                     $siteChanges[$siteKey]['documents'][$documentDimension][$documentKey]['isNew'] = $flags['isNew'];
                     $siteChanges[$siteKey]['documents'][$documentDimension][$documentKey]['isMoved'] = $flags['isMoved'];
+                    $siteChanges[$siteKey]['documents'][$documentDimension][$documentKey]['basePath'] = $flags['basePath'];
                     foreach ($document['changes'] as $changeKey => $change) {
                         $flags = $this->flagsAgainstBaseWorkspace($change['node']);
                         $siteChanges[$siteKey]['documents'][$documentDimension][$documentKey]['changes'][$changeKey]['isNew'] = $flags['isNew'];

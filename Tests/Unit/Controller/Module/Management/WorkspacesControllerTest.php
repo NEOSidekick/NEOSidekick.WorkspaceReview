@@ -418,6 +418,53 @@ class WorkspacesControllerTest extends UnitTestCase
     }
 
     /**
+     * A moved page posted without the subpage that moved along with it is
+     * refused as well: the subpage would stay behind in the workspace.
+     *
+     * @test
+     */
+    public function aMovedPageWithoutItsMovedSubpageIsRefusedBeforeAnythingIsPublished(): void
+    {
+        $actionRan = new \LogicException('The action ran.');
+        $baseWorkspace = $this->createMock(Workspace::class);
+        $workspace = $this->createWorkspace($baseWorkspace, $actionRan);
+        $node = $this->createMock(NodeInterface::class);
+        $node->method('getWorkspace')->willReturn($workspace);
+        $node->method('getContextPath')->willReturn('parent@review');
+        $controller = $this->createControllerWithRights($actionRan, $node, [
+            'read' => [$workspace],
+            'manage' => [],
+            'publish' => [$baseWorkspace],
+        ]);
+        $dependencyService = $this->createMock(PublishingDependencyService::class);
+        $dependencyService->method('forWorkspace')->willReturn(new PublishingDependencies([
+            ['id' => 'parent', 'label' => 'Parent', 'nodePath' => '/sites/site/new/parent', 'basePath' => '/sites/site/old/parent', 'dimensions' => '', 'isNewOrMoved' => true, 'changes' => [
+                ['contextPath' => 'parent@review', 'nodePath' => '/sites/site/new/parent', 'isNewOrMoved' => true],
+            ]],
+            ['id' => 'child', 'label' => 'Child', 'nodePath' => '/sites/site/new/parent/child', 'basePath' => '/sites/site/old/parent/child', 'dimensions' => '', 'isNewOrMoved' => true, 'changes' => [
+                ['contextPath' => 'child@review', 'nodePath' => '/sites/site/new/parent/child', 'isNewOrMoved' => true],
+            ]],
+        ]));
+        $this->inject($controller, 'publishingDependencyService', $dependencyService);
+        $errorStore = new PublishingErrorStore();
+        $this->inject($controller, 'publishingErrorStore', $errorStore);
+        $request = $this->createMock(ActionRequest::class);
+        $request->method('hasArgument')->willReturn(false);
+        $this->inject($controller, 'request', $request);
+
+        try {
+            $controller->publishOrDiscardNodesAction(['parent@review'], 'publish', $workspace);
+            self::fail('The action did not stop.');
+        } catch (StopActionException $exception) {
+        }
+
+        self::assertSame(
+            ['kind' => 'missingDependencies', 'action' => 'publish', 'pages' => [['id' => 'child', 'label' => 'Child']], 'selection' => ['parent@review']],
+            $errorStore->take()
+        );
+    }
+
+    /**
      * @return array<string, array{string}>
      */
     public static function nodeActions(): array

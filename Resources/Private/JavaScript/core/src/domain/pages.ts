@@ -180,17 +180,51 @@ export function isNarrowed(filter: ReviewFilter): boolean {
     return filter.documents.length > 0 || filter.subtree !== null;
 }
 
-/** A page must match one of the documents, if any are given, and the subtree, if one is given. */
-export function matchesReviewFilter(page: FilterablePage, filter: ReviewFilter): boolean {
+/**
+ * A page must match one of the documents, if any are given, and the subtree,
+ * if one is given. A page the documents carry along, see carriedPageIds(),
+ * counts as one of the documents.
+ */
+export function matchesReviewFilter(
+    page: FilterablePage & { id?: string },
+    filter: ReviewFilter,
+    carried: ReadonlySet<string> = new Set(),
+): boolean {
     return (
-        (!filter.documents.length || filter.documents.some((document) => matchesDocument(page, document))) &&
+        (!filter.documents.length ||
+            filter.documents.some((document) => matchesDocument(page, document)) ||
+            (page.id !== undefined && carried.has(page.id))) &&
         (filter.subtree === null || matchesSubtree(page, filter.subtree))
     );
 }
 
+type CarryingPage = Pick<ChangedPage, 'id' | 'nodePath'> & { changes: Pick<NodeChange, 'contextPath' | 'requires'>[] };
+
 /**
- * The rows of the pages matching the filter with the ancestors that lead to
- * them, numbered anew and kept in tree order. An ancestor that has changes of
+ * The pages a review narrowed to the given documents counts as theirs: the
+ * pages below a document that its changes can only be published with. In
+ * Neos 8 these are the subpages that moved or were deleted together with a
+ * moved or deleted page; they cannot stay behind, so the review lists them
+ * and counts them in its scope. The pages a document lives in are published
+ * along as well, but stay hidden.
+ */
+export function carriedPageIds(pages: CarryingPage[], documents: DocumentFilter[]): Set<string> {
+    const carried = new Set<string>();
+    pages
+        .filter((page) => documents.some((document) => matchesDocument(page, document)))
+        .forEach((document) => {
+            const required = new Set(document.changes.flatMap((change) => change.requires));
+            pages.forEach((page) => {
+                if (required.has(page.id) && page.nodePath.startsWith(document.nodePath + '/')) carried.add(page.id);
+            });
+        });
+    return carried;
+}
+
+/**
+ * The rows of the pages matching the filter, with the pages the documents
+ * carry along, and the ancestors that lead to them, numbered anew and kept in
+ * tree order. An ancestor that has changes of
  * its own is listed like an unchanged one, because its changes are not part
  * of the narrowed review - unless the filter matches it too, which lists it as
  * a page before its descendants.
@@ -198,11 +232,15 @@ export function matchesReviewFilter(page: FilterablePage, filter: ReviewFilter):
 export function filterTreeRows(rows: TreeRow[], filter: ReviewFilter): TreeRow[] {
     const result: TreeRow[] = [];
     const ancestors: TreeRow[] = [];
+    const carried = carriedPageIds(
+        rows.flatMap((row) => (row.page ? [row.page] : [])),
+        filter.documents,
+    );
     let pageIndex = 0;
     rows.forEach((row) => {
         while (ancestors.length && ancestors[ancestors.length - 1].depth >= row.depth) ancestors.pop();
         const { page } = row;
-        if (page && matchesReviewFilter(page, filter)) {
+        if (page && matchesReviewFilter(page, filter, carried)) {
             ancestors.forEach((ancestor) => {
                 if (!result.some((listed) => listed.key === ancestor.key)) {
                     result.push({ ...ancestor, page: null, pageIndex: -1 });

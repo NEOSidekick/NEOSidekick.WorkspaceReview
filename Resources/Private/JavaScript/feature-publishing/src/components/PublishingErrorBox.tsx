@@ -47,11 +47,11 @@ export function PublishingErrorBox({ error }: { error: PublishingError }) {
                 {error.action === 'publish'
                     ? translate(
                           'error.missingForPublish',
-                          'The selection contains new or moved pages whose new or moved parent page was not selected. Select these pages as well:',
+                          'The selection lacks pages it can only be published with: new, moved or deleted pages its changes live in, or subpages that moved or were deleted together with a selected page. Select these pages as well:',
                       )
                     : translate(
                           'error.missingForDiscard',
-                          'The selection discards a new or moved page whose subpages would be left without it. Select these pages as well:',
+                          'The selection discards a new, moved or deleted page without the pages that belong with it. Select these pages as well:',
                       )}
                 <ul className={styles.pages}>
                     {missingPages.map((page) => (

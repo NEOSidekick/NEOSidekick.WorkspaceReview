@@ -56,15 +56,20 @@ Shortcuts stay off inside form controls, and combinations with Ctrl, Alt or Cmd 
 
 ### Pages that belong together
 
-A new or moved node exists in the base workspace only together with the new or moved pages it lives in. The core module publishes and discards node by node and checks none of this, so a new subpage published without its new parent page, or a new parent page discarded without its new subpages, is left without a parent.
+A new, moved or deleted node reaches the base workspace as intended only together with the new, moved or deleted pages it lives in. The core module publishes and discards node by node and checks none of this, so a new subpage published without its new parent page, or a new parent page discarded without its new subpages, is left without a parent.
 
-- **Checking takes the pages along.** Checking a new or moved change also checks every new or moved page of the same dimensions it lives in.
-- **Unchecking takes the subpages along.** Unchecking such a page unchecks every new or moved change below it. Plain edits stay checked.
-- **Discarding takes the subpages along.** Discarding a new or moved page, from the footer or from its card, also discards its new or moved subpages, also those a page filter hides. The confirmation names them.
+Neos 8 also changes every node below a moved page, and deletes every node below a deleted page, each as a change of its own. Publishing only the moved page leaves its subpages in the workspace; publishing only the removal of a deleted page leaves its elements and subpages in the base workspace without a parent. So a moved or deleted page belongs together with the subpages that were below it in the base workspace and moved or were deleted along with it. A new subpage and a page moved in from elsewhere are not part of that: they need the moved page, but the moved page does not need them.
+
+- **Checking takes the pages along.** Checking a new, moved or deleted change also checks every new, moved or deleted page of the same dimensions it lives in. Checking a moved or deleted page also checks the subpages that moved or were deleted along with it, with every change on them: Neos 8 cannot publish a moved subpage without the edits made on it.
+- **A move or deletion is one unit.** A moved or deleted page and the subpages that moved or were deleted along with it are published or discarded only as a whole. Unchecking or discarding one of the subpages also unchecks or discards the page and the other subpages, and with them every page that needs the page.
+- **Unchecking takes the subpages along.** Unchecking such a page unchecks every change that needs it. Plain edits stay checked.
+- **Discarding takes the subpages along.** Discarding a new, moved or deleted page, from the footer or from its card, also discards the pages that need it, also those a page filter hides. The confirmation names them.
 - **The server checks every selection.** A publish or discard that lacks such a page is refused as a whole: nothing is published or discarded. A box above the review names the pages to select as well, and its button restores the refused selection with those pages checked. The box stays until it is closed, in the module and in the popup.
-- **A single element needs its page.** The publish button of a card is disabled while the change needs a new or moved page; its page checkbox publishes both.
+- **A single element needs its page.** The publish button of a card is disabled while the change needs a new, moved or deleted page; its page checkbox publishes both.
 
-The GraphQL field `NodeChange.requires` lists those pages for every change. `PublishingDependencyService::forWorkspace()` gives the same rule to PHP code, such as the NEOSidekick plugin, before it publishes or discards a selection.
+Every dimension variant is a page of its own: a moved page requires the subpages of its own dimensions only.
+
+The GraphQL field `NodeChange.requires` lists those pages for every change, transitively: a change requires what its required pages require. `PublishingDependencyService::forWorkspace()` gives the same rule to PHP code, such as the NEOSidekick plugin, before it publishes or discards a selection.
 
 ### Review selected pages
 
@@ -84,6 +89,7 @@ What the arguments change:
 - **Other changes stay reachable.** If other pages have changes too, the footer says "There are more changes on other pages, show all" and links to the review without the arguments.
 - **Pages without changes are left out.** A requested page without unpublished changes is not listed. If none of them has changes, a notice says so instead of an empty list and links to the whole workspace.
 - **New pages are published with what they need.** A new page is published together with the new or moved pages it lives in, as in the full review, even though the filter hides them.
+- **A moved or deleted page brings its subpages.** A review narrowed to a moved or deleted page also lists the subpages that moved or were deleted along with it, see [Pages that belong together](#pages-that-belong-together). They count in the number of changes and in `remainingInScope` of a popup, so the popup does not close while they are left. A link to a moved page therefore does not need to list its subpages.
 - **Discard stays within the shown pages.** Hidden ancestors needed for publishing are excluded from both "Discard all" and "Discard selected". Only hidden subpages that would lose their parent page are discarded too, see [Pages that belong together](#pages-that-belong-together). The discard count reflects that scope.
 
 The value of each entry:
@@ -152,7 +158,7 @@ window.addEventListener('message', (event) => {
 });
 ```
 
-`remainingInScope` counts the changes still pending on the reviewed pages - the whole workspace without a page filter. A failing action shows the error page of Flow, as in the module, and reports nothing.
+`remainingInScope` counts the changes still pending on the reviewed pages, with the subpages that moved or were deleted along with a reviewed page - the whole workspace without a page filter. A failing action shows the error page of Flow, as in the module, and reports nothing.
 
 ## Configuration
 

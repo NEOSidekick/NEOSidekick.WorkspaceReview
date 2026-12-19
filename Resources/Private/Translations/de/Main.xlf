@@ -543,8 +543,8 @@
                 <target>Neos veröffentlicht oder verwirft eine Seite oder ein Inhaltselement zusammen mit seinen verschachtelten Inhalten, auch verschachtelte Änderungen, die nicht ausgewählt sind. Unterseiten gehören nicht dazu. Beim Verwerfen werden neu erstellte Seiten und Inhaltselemente entfernt.</target>
             </trans-unit>
             <trans-unit id="actions.scopeSelection" xml:space="preserve">
-                <source>To act on individual changes, select the content changes instead of their page. Publishing also adds new or moved parent pages to the selection; discarding does not.</source>
-                <target>Um einzelne Änderungen zu übernehmen, wählen Sie die Inhaltsänderungen statt ihrer Seite aus. Beim Veröffentlichen werden neue oder verschobene übergeordnete Seiten zur Auswahl hinzugefügt. Beim Verwerfen einer neuen oder verschobenen Seite werden ihre neuen oder verschobenen Unterseiten mit verworfen.</target>
+                <source>To act on individual changes, select the content changes instead of their page. Publishing also adds new, moved or deleted parent pages to the selection, and a moved or deleted page takes along the subpages that moved or were deleted with it. Discarding such a page also discards the pages that belong with it.</source>
+                <target>Um einzelne Änderungen zu übernehmen, wählen Sie die Inhaltsänderungen statt ihrer Seite aus. Beim Veröffentlichen werden neue, verschobene oder gelöschte übergeordnete Seiten zur Auswahl hinzugefügt, und eine verschobene oder gelöschte Seite nimmt die Unterseiten mit, die mit ihr verschoben oder gelöscht wurden. Beim Verwerfen einer solchen Seite werden die Seiten mit verworfen, die zu ihr gehören.</target>
             </trans-unit>
             <trans-unit id="actions.publishChangeNestedOne" xml:space="preserve">
                 <source>Publish this change and 1 nested change</source>
@@ -635,8 +635,8 @@
                 <target>Der Workspace aus diesem Link existiert nicht, oder du darfst ihn nicht lesen.</target>
             </trans-unit>
             <trans-unit id="actions.cantPublishAlone" xml:space="preserve">
-                <source>This change needs its new or moved page. Check the page to publish them together.</source>
-                <target>Diese Änderung braucht ihre neue oder verschobene Seite. Wählen Sie die Seite aus, um beide zusammen zu veröffentlichen.</target>
+                <source>This change needs its new, moved or deleted page. Check the page to publish them together.</source>
+                <target>Diese Änderung braucht ihre neue, verschobene oder gelöschte Seite. Wählen Sie die Seite aus, um beide zusammen zu veröffentlichen.</target>
             </trans-unit>
             <trans-unit id="actions.confirmDiscardPage" xml:space="preserve">
                 <source>Discard this page?</source>
@@ -663,12 +663,12 @@
                 <target>Es wurde nichts verworfen.</target>
             </trans-unit>
             <trans-unit id="error.missingForPublish" xml:space="preserve">
-                <source>The selection contains new or moved pages whose new or moved parent page was not selected. Select these pages as well:</source>
-                <target>Die Auswahl enthält Änderungen, deren neue oder verschobene übergeordnete Seite nicht ausgewählt war. Wählen Sie diese Seiten mit aus:</target>
+                <source>The selection lacks pages it can only be published with: new, moved or deleted pages its changes live in, or subpages that moved or were deleted together with a selected page. Select these pages as well:</source>
+                <target>Der Auswahl fehlen Seiten, ohne die sie nicht veröffentlicht werden kann: neue, verschobene oder gelöschte Seiten, in denen ihre Änderungen liegen, oder Unterseiten, die mit einer ausgewählten Seite verschoben oder gelöscht wurden. Wählen Sie diese Seiten mit aus:</target>
             </trans-unit>
             <trans-unit id="error.missingForDiscard" xml:space="preserve">
-                <source>The selection discards a new or moved page whose subpages would be left without it. Select these pages as well:</source>
-                <target>Die Auswahl verwirft eine neue oder verschobene Seite, deren Unterseiten ohne sie zurückblieben. Wählen Sie diese Seiten mit aus:</target>
+                <source>The selection discards a new, moved or deleted page without the pages that belong with it. Select these pages as well:</source>
+                <target>Die Auswahl verwirft eine neue, verschobene oder gelöschte Seite ohne die Seiten, die zu ihr gehören. Wählen Sie diese Seiten mit aus:</target>
             </trans-unit>
             <trans-unit id="error.selectMissingPages" xml:space="preserve">
                 <source>Select these pages too</source>

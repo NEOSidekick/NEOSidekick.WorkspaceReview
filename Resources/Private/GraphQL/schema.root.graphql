@@ -75,9 +75,12 @@ type NodeChange {
   lastModified: Int!
   # false while the change requires a page (see requires): it cannot be published alone
   publishable: Boolean!
-  # ids (ChangedPage.id) of the new or moved pages of the same dimensions, its own
-  # page included, that a new or moved change can only be published with; the
-  # server rejects a publish or discard that breaks this
+  # ids (ChangedPage.id), in page order, of the pages of the same dimensions that the
+  # change can only be published with: for a new, moved or removed change the new,
+  # moved or removed pages it lives in, its own page included; for the document node
+  # of a moved or removed page also the subpages that moved or were removed along
+  # with it; and what those pages require in turn. The server rejects a publish or
+  # discard that breaks this
   requires: [ID!]!
   properties: [PropertyChange!]!
   # the content between the page and the node, top-down; empty for a top-level element
